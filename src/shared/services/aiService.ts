@@ -125,6 +125,13 @@ export const aiService = {
   // Used by dataService for AI-powered form filling
   magicFill: (text: string) => api.post(ENDPOINTS.AI_MAGIC_FILL, { text }),
 
+  // Execute a previewed AI mutation only after the user approves it.
+  executeAction: (action: { type: string; data: Record<string, any> }) =>
+    api.post<{ success: boolean; action: string; result: any }>(
+      ENDPOINTS.AI_ACTION_EXECUTE,
+      { action, approved: true },
+    ),
+
   // Used by dataService for financial insights
   getInsights: (persona?: string) =>
     api.get(persona ? `${ENDPOINTS.AI_INSIGHTS}?persona=${persona}` : ENDPOINTS.AI_INSIGHTS),

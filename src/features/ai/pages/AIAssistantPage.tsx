@@ -429,7 +429,7 @@ function ChatBubble({
   onAction: (action: any) => void;
   onRetry: (query: string) => void;
   disableChoices: boolean;
-  onUpdateActionStatus: (msgId: string, status: string) => void;
+  onUpdateActionStatus: (msgId: string, status: string, result?: any) => void;
 }) {
   const isBot = msg.sender === 'bot';
   const isStreaming = isBot && msg.status === 'streaming';
@@ -623,8 +623,12 @@ function ChatBubble({
                   <div className="p-3">
                     <AIActionApprovalCard
                       action={msg.action}
-                      onApprove={(action) => {
-                        onUpdateActionStatus(msg.id, 'done');
+                      onApprove={async (action) => {
+                        const response = await aiService.executeAction({
+                          type: action.type,
+                          data: action.args || {},
+                        });
+                        onUpdateActionStatus(msg.id, 'done', response.result);
                       }}
                       onReject={(action) => {
                         onUpdateActionStatus(msg.id, 'rejected');
@@ -1198,10 +1202,10 @@ export function AIAssistantPage() {
                         onAction={handleAction}
                         onRetry={(q) => handleSend(q)}
                         disableChoices={isBusy}
-                        onUpdateActionStatus={(msgId, status) => {
+                        onUpdateActionStatus={(msgId, status, result) => {
                           setMessages((prev) => prev.map((m) =>
                             m.id === msgId && m.action
-                              ? { ...m, action: { ...m.action, status } }
+                              ? { ...m, action: { ...m.action, status, ...(result ? { result } : {}) } }
                               : m
                           ));
                         }}

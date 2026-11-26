@@ -99,7 +99,7 @@ export async function sendReminder(
     draft: { subject: string; body: string }
 ): Promise<SendResult> {
     try {
-        return await api.post<SendResult>(ENDPOINTS.AI_COLLECTIONS_SEND, { invoiceId, ...draft });
+        return await api.post<SendResult>(ENDPOINTS.AI_COLLECTIONS_SEND, { invoiceId, ...draft, approved: true });
     } catch (e) {
         // Backend unavailable
     }

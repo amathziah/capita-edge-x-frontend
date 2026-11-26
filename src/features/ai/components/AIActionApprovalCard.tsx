@@ -28,7 +28,7 @@ interface ActionPayload {
 
 interface AIActionApprovalCardProps {
   action: ActionPayload;
-  onApprove: (action: ActionPayload) => void;
+  onApprove: (action: ActionPayload) => void | Promise<void>;
   onReject: (action: ActionPayload) => void;
   onEdit?: (invoice: any) => void; // Callback to open invoice editor
 }
@@ -304,6 +304,7 @@ export function AIActionApprovalCard({ action, onApprove, onReject, onEdit }: AI
     action.status === 'done' ? 'done' : 'preview'
   );
   const [showFullPreview, setShowFullPreview] = useState(false);
+  const [approvalError, setApprovalError] = useState('');
 
   const config = ACTION_CONFIG[action.type] || ACTION_CONFIG.create_customer;
   const Icon = config.icon;
@@ -312,10 +313,16 @@ export function AIActionApprovalCard({ action, onApprove, onReject, onEdit }: AI
   const handleApprove = async () => {
     setIsApproving(true);
     setPhase('approving');
-    await new Promise((r) => setTimeout(r, 600)); // let animation breathe
-    onApprove(action);
-    setPhase('done');
-    setIsApproving(false);
+    setApprovalError('');
+    try {
+      await onApprove(action);
+      setPhase('done');
+    } catch (error: any) {
+      setPhase('preview');
+      setApprovalError(error?.message || 'The action could not be completed.');
+    } finally {
+      setIsApproving(false);
+    }
   };
 
   const handleReject = () => {
@@ -373,6 +380,11 @@ export function AIActionApprovalCard({ action, onApprove, onReject, onEdit }: AI
       </div>
 
       <AnimatePresence mode="wait">
+        {approvalError && (
+          <div role="alert" className="border-b border-red-100 bg-red-50 px-4 py-2 text-[12px] text-red-700">
+            {approvalError}
+          </div>
+        )}
         {/* Approval warning banner */}
         {phase === 'preview' && (
           <motion.div
