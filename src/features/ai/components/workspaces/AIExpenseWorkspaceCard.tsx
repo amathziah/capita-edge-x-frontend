@@ -19,13 +19,14 @@ export function AIExpenseWorkspaceCard({ data, onSelectView, onAction, isLoading
   const showCategories = sel === 'overview' || sel === 'categories';
 
   const recent     = (data?.recentExpenses || []).slice(0, 5);
-  const categories = (data?.topCategories  || []).slice(0, 5);
+  const categories = (data?.topCategoriesAllTime || data?.topCategories || []).slice(0, 5);
+  const monthCategories = (data?.topCategoriesThisMonth || []).slice(0, 5);
 
   const spendThisMonth = Number(s.spendThisMonth || 0);
-  const totalExpenses  = Number(s.totalExpenses  || 0);
+  const expensesThisMonth = Number(s.expenseCountThisMonth || 0);
 
   // Spot anomalies: top category consuming >60% of spend
-  const topCat       = categories[0];
+  const topCat       = monthCategories[0];
   const topCatAmount = Number(topCat?.amount || 0);
   const topCatShare  = spendThisMonth > 0 ? (topCatAmount / spendThisMonth) * 100 : 0;
   const hasConcentration = topCatShare > 60 && topCat;
@@ -35,7 +36,7 @@ export function AIExpenseWorkspaceCard({ data, onSelectView, onAction, isLoading
     || (hasConcentration
       ? `${topCat.category} is ${Math.round(topCatShare)}% of your spend this month (${fmt(topCatAmount, cur)}). Check if this is expected.`
       : spendThisMonth > 0
-        ? `${fmt(spendThisMonth, cur)} spent this month across ${totalExpenses} expense${totalExpenses !== 1 ? 's' : ''}.`
+        ? `${fmt(spendThisMonth, cur)} spent this month across ${expensesThisMonth} expense${expensesThisMonth !== 1 ? 's' : ''}.`
         : 'No expenses recorded this month.');
 
   return (
@@ -51,10 +52,10 @@ export function AIExpenseWorkspaceCard({ data, onSelectView, onAction, isLoading
       />
 
       <StatGrid stats={[
-        { label: 'Total Spend',  value: fmt(s.totalSpend, cur) },
+        { label: 'Total Spend (All Time)', value: fmt(s.totalSpend, cur) },
         { label: 'This Month',   value: fmt(s.spendThisMonth, cur), accent: ACCENT },
-        { label: 'Expenses',     value: fmtCount(s.totalExpenses) },
-        { label: 'Avg Expense',  value: fmt(s.averageExpense, cur) },
+        { label: 'Expenses This Month', value: fmtCount(expensesThisMonth) },
+        { label: 'Avg Expense (All Time)', value: fmt(s.averageExpense, cur) },
       ]} />
 
       <div className={`grid gap-3 ${showRecent && showCategories ? 'sm:grid-cols-2' : ''}`}>
@@ -75,17 +76,18 @@ export function AIExpenseWorkspaceCard({ data, onSelectView, onAction, isLoading
         )}
 
         {showCategories && (
-          <Section label="Top Categories" accent={ACCENT}>
+          <Section label="Top Categories (All Time)" accent={ACCENT}>
             {categories.length === 0
               ? <Empty text="No category breakdown." />
               : categories.map((c: any, i: number) => {
-                const share = spendThisMonth > 0 ? Math.round((Number(c.amount) / spendThisMonth) * 100) : 0;
+                const allTimeSpend = Number(s.totalSpend || 0);
+                const share = allTimeSpend > 0 ? Math.round((Number(c.amount) / allTimeSpend) * 100) : 0;
                 return (
                   <Row key={c.category}
                     primary={c.category}
                     secondary={share > 0 ? `${share}% of spend` : undefined}
                     amount={fmt(c.amount, cur)}
-                    amountColor={i === 0 && topCatShare > 60 ? T.warning : T.text}
+                    amountColor={i === 0 && share > 60 ? T.warning : T.text}
                   />
                 );
               })
