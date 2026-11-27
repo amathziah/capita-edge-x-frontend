@@ -59,9 +59,22 @@ export const aiService = {
       signal,
     });
 
-    if (!response.ok || !response.body) {
-      const text = await response.text().catch(() => 'Unknown error');
-      yield { type: 'error', message: text };
+    // The backend answers with plain JSON (not SSE) before streaming starts:
+    // quota exhausted (200 + is_limit_reached) or a pre-stream error (4xx/5xx).
+    // Surface those as a normal event so the chat never ends silently.
+    const contentType = response.headers.get('content-type') || '';
+    if (!response.ok || !response.body || !contentType.includes('text/event-stream')) {
+      const raw = await response.text().catch(() => '');
+      let body: any = null;
+      try { body = raw ? JSON.parse(raw) : null; } catch { /* not JSON */ }
+
+      if (response.ok && body?.is_limit_reached) {
+        yield { type: 'complete', text: body.text, provider: body.provider, isLimitReached: true };
+      } else if (response.ok && typeof body?.text === 'string') {
+        yield { type: 'complete', ...body };
+      } else {
+        yield { type: 'error', message: body?.error || body?.message || raw || 'Something went wrong. Please try again.' };
+      }
       return;
     }
 
