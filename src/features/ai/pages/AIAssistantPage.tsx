@@ -559,7 +559,19 @@ function ChatBubble({
                     </span>
                   </div>
                   <div className="p-3">
-                    <AISkillPlanCard skill={msg.data.skill} />
+                    <AISkillPlanCard
+                      skill={msg.data.skill}
+                      onApproveAll={
+                        msg.data.skill.id === 'collections_sweep'
+                          ? async (approvedDraftIds) => {
+                              const approvedDrafts = (msg.data.skill.drafts || []).filter(
+                                (draft: { id: string }) => approvedDraftIds.includes(draft.id),
+                              );
+                              return aiService.sendCollectionSweep(approvedDrafts, msg.data?.traceId);
+                            }
+                          : undefined
+                      }
+                    />
                   </div>
                 </div>
               </motion.div>
@@ -673,6 +685,20 @@ function ChatBubble({
 // ─── sessionStorage helpers ────────────────────────────────────────────────
 
 const STORAGE_KEY = 'capita_ai_chat_v1';
+const CONVERSATION_KEY = 'capita_ai_conversation_id_v1';
+
+// The backend loads trusted history for a conversation from the database, so
+// every turn of one chat must reuse the conversationId it returned.
+function loadConversationId(): string | null {
+  try { return sessionStorage.getItem(CONVERSATION_KEY); } catch { return null; }
+}
+
+function saveConversationId(id: string | null) {
+  try {
+    if (id) sessionStorage.setItem(CONVERSATION_KEY, id);
+    else sessionStorage.removeItem(CONVERSATION_KEY);
+  } catch { /* ignore */ }
+}
 
 function loadMessages(): Message[] {
   try {
@@ -721,6 +747,7 @@ export function AIAssistantPage() {
   const reqIdRef = useRef(0);
   const heartbeatTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastQueryRef = useRef<string>('');
+  const conversationIdRef = useRef<string | null>(loadConversationId());
 
   const scrollToBottom = useCallback(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -817,11 +844,10 @@ export function AIAssistantPage() {
   const clearChat = useCallback(() => {
     cancelStream();
     sessionStorage.removeItem(STORAGE_KEY);
+    conversationIdRef.current = null;
+    saveConversationId(null);
     setMessages([]);
     setMobileNavOpen(false);
-    setCanvasMsgId(null);
-    setCanvasClosed(false);
-    setCanvasMobileOpen(false);
     setTimeout(() => inputRef.current?.focus(), 50);
   }, [cancelStream]);
 
@@ -859,7 +885,13 @@ export function AIAssistantPage() {
 
     try {
       const stream = aiService.chatStream(
-        { query: text, businessType: businessType || undefined, persona: businessType || undefined, history },
+        {
+          query: text,
+          businessType: businessType || undefined,
+          persona: businessType || undefined,
+          history,
+          conversationId: conversationIdRef.current,
+        },
         abort.signal,
       );
 
@@ -919,6 +951,10 @@ export function AIAssistantPage() {
         } else if (event.type === 'complete') {
           clearHeartbeatTimer();
           setIsThinking(false);
+          if (event.conversationId && event.conversationId !== conversationIdRef.current) {
+            conversationIdRef.current = event.conversationId;
+            saveConversationId(event.conversationId);
+          }
           const finalText = typeof event.text === 'string' && event.text.trim() ? event.text : accumulated;
           const ws = event.workspace || event.data?.workspace;
           // Action starts as 'pending' - requires user approval before execution
@@ -936,12 +972,12 @@ export function AIAssistantPage() {
             streamIdRef.current = botId;
             setMessages((prev) => [
               ...prev,
-              { id: botId!, sender: 'bot', text: finalText, timestamp: new Date(), status: 'sent', uiComponent: ws?.component, uiData: ws?.data, domain: ws?.domain || event.data?.domain, data: event.data, action: actionPayload },
+              { id: botId!, sender: 'bot', text: finalText, timestamp: new Date(), status: 'sent', uiComponent: ws?.component, uiData: ws?.data, domain: ws?.domain || event.data?.domain, data: event.data ? { ...event.data, traceId: event.traceId } : event.data, action: actionPayload },
             ]);
           } else {
             setMessages((prev) => prev.map((m) => (
               m.id === botId
-                ? { ...m, text: finalText, status: 'sent', uiComponent: ws?.component || m.uiComponent, uiData: ws?.data ?? m.uiData, domain: ws?.domain || event.data?.domain || m.domain, data: event.data, action: actionPayload }
+                ? { ...m, text: finalText, status: 'sent', uiComponent: ws?.component || m.uiComponent, uiData: ws?.data ?? m.uiData, domain: ws?.domain || event.data?.domain || m.domain, data: event.data ? { ...event.data, traceId: event.traceId } : event.data, action: actionPayload }
                 : m
             )));
           }

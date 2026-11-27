@@ -132,6 +132,23 @@ export const aiService = {
       { action, approved: true },
     ),
 
+  // Send the collections-sweep drafts the user approved. The backend
+  // re-validates each invoice before emailing; results are per draft.
+  sendCollectionSweep: (
+    drafts: { id: string; invoiceId?: string; subject?: string; message: string }[],
+    traceId?: string,
+  ) =>
+    api.post<{
+      success: boolean;
+      sentCount: number;
+      failedCount: number;
+      results: { draftId: string | null; invoiceId: string | null; status: 'sent' | 'failed'; error?: string }[];
+    }>(ENDPOINTS.AI_COLLECTIONS_SWEEP_SEND, {
+      approved: true,
+      traceId,
+      drafts: drafts.map((d) => ({ id: d.id, invoiceId: d.invoiceId, subject: d.subject, message: d.message })),
+    }),
+
   // Used by dataService for financial insights
   getInsights: (persona?: string) =>
     api.get(persona ? `${ENDPOINTS.AI_INSIGHTS}?persona=${persona}` : ENDPOINTS.AI_INSIGHTS),

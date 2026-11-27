@@ -102,4 +102,5 @@ export const ENDPOINTS = {
     // ─── AI Collections ────────────────────────────────────────────────
     AI_COLLECTIONS_DRAFT: '/ai/collections/generate-draft',
     AI_COLLECTIONS_SEND: '/ai/collections/send',
+    AI_COLLECTIONS_SWEEP_SEND: '/ai/skills/collections_sweep/send',
 };

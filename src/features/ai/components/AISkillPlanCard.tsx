@@ -34,6 +34,7 @@ interface PlanStep {
 
 interface Draft {
   id: string;
+  invoiceId?: string;
   invoiceNumber: string;
   customerName: string;
   amount: number;
@@ -58,9 +59,16 @@ interface Skill {
   requiresApproval: boolean;
 }
 
+interface SendResult {
+  sentCount: number;
+  failedCount: number;
+  results?: { draftId: string | null; status: 'sent' | 'failed'; error?: string }[];
+}
+
 interface Props {
   skill: Skill;
-  onApproveAll?: (approvedDraftIds: string[]) => void;
+  /** Performs the approved side effect. Resolve with per-draft results; reject on failure. */
+  onApproveAll?: (approvedDraftIds: string[]) => Promise<SendResult | void> | void;
   onApproveOne?: (draftId: string) => void;
   onRejectAll?: () => void;
 }
@@ -228,6 +236,8 @@ export function AISkillPlanCard({ skill, onApproveAll, onApproveOne, onRejectAll
   );
   const [stepsOpen, setStepsOpen] = useState(false);
   const [phase, setPhase] = useState<'review' | 'sending' | 'done' | 'rejected'>('review');
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [sendResult, setSendResult] = useState<SendResult | null>(null);
 
   const drafts = skill.drafts || [];
   const hasDrafts = drafts.length > 0;
@@ -244,10 +254,26 @@ export function AISkillPlanCard({ skill, onApproveAll, onApproveOne, onRejectAll
   };
 
   const handleApproveAll = async () => {
+    if (!onApproveAll) {
+      setSendError('Sending is not available for this workflow yet.');
+      return;
+    }
+    setSendError(null);
     setPhase('sending');
-    await new Promise((r) => setTimeout(r, 500));
-    onApproveAll?.([...approved]);
-    setPhase('done');
+    try {
+      const result = await onApproveAll([...approved]);
+      if (result && result.sentCount === 0) {
+        const firstError = result.results?.find((r) => r.status === 'failed')?.error;
+        setSendError(firstError || 'None of the reminders could be sent.');
+        setPhase('review');
+        return;
+      }
+      setSendResult(result || null);
+      setPhase('done');
+    } catch (err: any) {
+      setSendError(err?.message || 'Sending failed. Nothing was sent.');
+      setPhase('review');
+    }
   };
 
   const handleReject = () => {
@@ -369,6 +395,13 @@ export function AISkillPlanCard({ skill, onApproveAll, onApproveOne, onRejectAll
         </div>
       )}
 
+      {sendError && phase === 'review' && (
+        <div className="flex items-center gap-2 border-t border-red-100 bg-red-50/60 px-4 py-2.5">
+          <XCircle size={13} className="shrink-0 text-red-500" />
+          <span className="text-[12px] font-medium text-red-600">{sendError}</span>
+        </div>
+      )}
+
       {/* Approval bar */}
       {requiresApproval && phase === 'review' && (
         <div className="flex items-center gap-2 border-t border-amber-100 bg-amber-50/60 px-4 py-3">
@@ -398,14 +431,22 @@ export function AISkillPlanCard({ skill, onApproveAll, onApproveOne, onRejectAll
       {phase === 'sending' && (
         <div className="flex items-center justify-center gap-2 border-t border-gray-100 bg-gray-50/60 py-3">
           <Loader2 size={13} className="animate-spin text-gray-400" />
-          <span className="text-[12px] text-gray-500">Queuing reminders…</span>
+          <span className="text-[12px] text-gray-500">Sending reminders…</span>
         </div>
       )}
       {phase === 'done' && (
         <div className="flex items-center gap-2 border-t border-emerald-100 bg-emerald-50/60 px-4 py-2.5">
           <CheckCircle2 size={13} className="text-emerald-500" />
           <span className="text-[12px] font-semibold text-emerald-700">
-            {approvedCount} reminder{approvedCount === 1 ? '' : 's'} queued.
+            {(sendResult?.sentCount ?? approvedCount)} reminder{(sendResult?.sentCount ?? approvedCount) === 1 ? '' : 's'} sent.
+            {sendResult && sendResult.failedCount > 0 && (
+              <span className="ml-1 font-medium text-amber-700">
+                {sendResult.failedCount} failed
+                {sendResult.results?.find((r) => r.status === 'failed')?.error
+                  ? ` (${sendResult.results.find((r) => r.status === 'failed')!.error})`
+                  : ''}.
+              </span>
+            )}
           </span>
         </div>
       )}
