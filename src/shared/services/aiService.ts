@@ -2,6 +2,52 @@ import { api, API_URL, getOrgId } from '@/shared/api/client';
 import { ENDPOINTS } from '@/shared/api/endpoints';
 import { supabase } from '@/shared/lib/supabaseClient';
 
+/** A collections-sweep draft as sent back to the server. */
+export interface SweepDraftPayload {
+  id: string;
+  invoiceId?: string;
+  customerId?: string | null;
+  customerName?: string;
+  subject?: string;
+  message: string;
+  /** The agent's text before the user edited it. */
+  original?: { subject?: string; message: string };
+  /** Memory ids that personalized this draft (from the server). */
+  personalizedWith?: string[];
+  /** Time from the draft being shown to the user's decision. */
+  latencyMs?: number;
+}
+
+export type FeedbackSubject = 'collection_draft' | 'action' | 'answer' | 'insight' | 'skill_plan';
+export type FeedbackDecision = 'approved' | 'edited' | 'rejected' | 'dismissed';
+
+export interface FeedbackEvent {
+  subjectType: FeedbackSubject;
+  decision: FeedbackDecision;
+  subjectId?: string;
+  original?: unknown;
+  final?: unknown;
+  customerId?: string | null;
+  customerName?: string;
+  traceId?: string;
+  conversationId?: string | null;
+  latencyMs?: number;
+  metadata?: Record<string, unknown>;
+}
+
+export interface AgentMemory {
+  id: string;
+  kind: 'episodic' | 'semantic' | 'procedural';
+  scope_type: 'org' | 'user' | 'customer' | 'vendor';
+  scope_id: string | null;
+  content: string;
+  salience: number;
+  source: string;
+  created_at: string;
+  updated_at: string;
+  last_used_at: string | null;
+}
+
 export const aiService = {
   // Simple one-shot chat (non-streaming fallback)
   chat: (query: string, persona?: string) =>
@@ -147,9 +193,12 @@ export const aiService = {
 
   // Send the collections-sweep drafts the user approved. The backend
   // re-validates each invoice before emailing; results are per draft.
+  // `original` (the agent's text before the user's edits) and the drafts the
+  // user left unselected (`rejected`) feed approval-feedback learning.
   sendCollectionSweep: (
-    drafts: { id: string; invoiceId?: string; subject?: string; message: string }[],
+    drafts: SweepDraftPayload[],
     traceId?: string,
+    rejected: SweepDraftPayload[] = [],
   ) =>
     api.post<{
       success: boolean;
@@ -159,8 +208,36 @@ export const aiService = {
     }>(ENDPOINTS.AI_COLLECTIONS_SWEEP_SEND, {
       approved: true,
       traceId,
-      drafts: drafts.map((d) => ({ id: d.id, invoiceId: d.invoiceId, subject: d.subject, message: d.message })),
+      drafts: drafts.map((d) => ({
+        id: d.id,
+        invoiceId: d.invoiceId,
+        subject: d.subject,
+        message: d.message,
+        original: d.original,
+        personalizedWith: d.personalizedWith,
+        latencyMs: d.latencyMs,
+      })),
+      rejected: rejected.map((d) => ({
+        id: d.id,
+        invoiceId: d.invoiceId,
+        customerId: d.customerId,
+        customerName: d.customerName,
+        subject: d.subject,
+        message: d.message,
+        personalizedWith: d.personalizedWith,
+        latencyMs: d.latencyMs,
+      })),
     }),
+
+  // Record a decision the server cannot see (reject / dismiss). Best effort:
+  // feedback must never break the UI, so failures are swallowed.
+  recordFeedback: (event: FeedbackEvent) =>
+    api.post<{ id: string | null; decision: string; editDistance: number | null }>(ENDPOINTS.AI_FEEDBACK, event)
+      .catch((err) => { console.warn('[AI feedback] not recorded:', err?.message || err); return null; }),
+
+  // What the agent remembers about this business (user control over memory).
+  listMemories: () => api.get<AgentMemory[]>(ENDPOINTS.AI_MEMORIES),
+  forgetMemory: (id: string) => api.delete<{ success: boolean; id: string }>(ENDPOINTS.AI_MEMORY(id)),
 
   // Used by dataService for financial insights
   getInsights: (persona?: string) =>

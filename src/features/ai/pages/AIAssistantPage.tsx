@@ -563,11 +563,27 @@ function ChatBubble({
                       skill={msg.data.skill}
                       onApproveAll={
                         msg.data.skill.id === 'collections_sweep'
-                          ? async (approvedDraftIds) => {
-                              const approvedDrafts = (msg.data.skill.drafts || []).filter(
-                                (draft: { id: string }) => approvedDraftIds.includes(draft.id),
-                              );
-                              return aiService.sendCollectionSweep(approvedDrafts, msg.data?.traceId);
+                          ? async (approvedDrafts, rejectedDrafts) =>
+                              aiService.sendCollectionSweep(approvedDrafts, msg.data?.traceId, rejectedDrafts)
+                          : undefined
+                      }
+                      onRejectAll={
+                        msg.data.skill.id === 'collections_sweep'
+                          ? (rejectedDrafts) => {
+                              // Nothing is sent, so the server never sees this decision: report it.
+                              rejectedDrafts.forEach((d) => {
+                                void aiService.recordFeedback({
+                                  subjectType: 'collection_draft',
+                                  decision: 'rejected',
+                                  subjectId: d.id,
+                                  original: d.original ?? { subject: d.subject, message: d.message },
+                                  customerId: d.customerId ?? null,
+                                  customerName: d.customerName,
+                                  traceId: msg.data?.traceId,
+                                  latencyMs: d.latencyMs,
+                                  metadata: { invoiceId: d.invoiceId, flow: 'collections_sweep', rejectAll: true, personalizedWith: d.personalizedWith ?? [] },
+                                });
+                              });
                             }
                           : undefined
                       }
@@ -644,6 +660,13 @@ function ChatBubble({
                       }}
                       onReject={(action) => {
                         onUpdateActionStatus(msg.id, 'rejected');
+                        void aiService.recordFeedback({
+                          subjectType: 'action',
+                          decision: 'rejected',
+                          subjectId: action.type,
+                          original: action.args || {},
+                          traceId: msg.data?.traceId,
+                        });
                       }}
                       onEdit={(invoice) => {
                         // Open the invoice generator in edit mode

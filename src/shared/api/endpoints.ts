@@ -103,4 +103,9 @@ export const ENDPOINTS = {
     AI_COLLECTIONS_DRAFT: '/ai/collections/generate-draft',
     AI_COLLECTIONS_SEND: '/ai/collections/send',
     AI_COLLECTIONS_SWEEP_SEND: '/ai/skills/collections_sweep/send',
+
+    // ─── AI research: approval feedback + memory ────────────────────────
+    AI_FEEDBACK: '/ai/feedback',
+    AI_MEMORIES: '/ai/memories',
+    AI_MEMORY: (id: string) => `/ai/memories/${id}`,
 };

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   CheckCircle2,
@@ -13,8 +13,12 @@ import {
   Send,
   ShieldAlert,
   XCircle,
+  PencilLine,
+  RotateCcw,
+  Brain,
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
+import type { SweepDraftPayload } from '@/shared/services/aiService';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -36,12 +40,20 @@ interface Draft {
   id: string;
   invoiceId?: string;
   invoiceNumber: string;
+  customerId?: string | null;
   customerName: string;
   amount: number;
   currency?: string;
   daysOverdue: number;
   reliability?: string;
   subject?: string;
+  message: string;
+  /** Memory ids (learned from earlier edits) that shaped this draft. */
+  personalizedWith?: string[];
+}
+
+interface DraftText {
+  subject: string;
   message: string;
 }
 
@@ -67,10 +79,14 @@ interface SendResult {
 
 interface Props {
   skill: Skill;
-  /** Performs the approved side effect. Resolve with per-draft results; reject on failure. */
-  onApproveAll?: (approvedDraftIds: string[]) => Promise<SendResult | void> | void;
-  onApproveOne?: (draftId: string) => void;
-  onRejectAll?: () => void;
+  /**
+   * Performs the approved side effect for the selected drafts (with the user's
+   * edits and the agent's original text) and reports the unselected ones as
+   * rejected. Resolve with per-draft results; reject on failure.
+   */
+  onApproveAll?: (approved: SweepDraftPayload[], rejected: SweepDraftPayload[]) => Promise<SendResult | void> | void;
+  /** Every draft was discarded (feedback only; nothing is sent). */
+  onRejectAll?: (rejected: SweepDraftPayload[]) => void;
 }
 
 // ─── Step row ───────────────────────────────────────────────────────────────
@@ -129,12 +145,23 @@ function DraftRow({
   draft,
   approved,
   onToggle,
+  text,
+  edited,
+  editable,
+  onChange,
+  onReset,
 }: {
   draft: Draft;
   approved: boolean;
   onToggle: () => void;
+  text: DraftText;
+  edited: boolean;
+  editable: boolean;
+  onChange: (next: DraftText) => void;
+  onReset: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const personalized = (draft.personalizedWith?.length ?? 0) > 0;
   const fmt = (n: number) =>
     `${draft.currency || ''} ${Math.round(n || 0).toLocaleString()}`.trim();
 
@@ -176,6 +203,21 @@ function DraftRow({
             >
               {draft.reliability || 'unknown'}
             </span>
+            {personalized && (
+              <span
+                title="This draft follows preferences Capita learned from how you edited earlier messages to this customer."
+                className="flex items-center gap-1 rounded-md bg-violet-50 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-violet-600"
+              >
+                <Brain size={9} />
+                Tailored from your past edits
+              </span>
+            )}
+            {edited && (
+              <span className="flex items-center gap-1 rounded-md bg-sky-50 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-sky-600">
+                <PencilLine size={9} />
+                Edited
+              </span>
+            )}
           </div>
           <div className="mt-0.5 flex items-center gap-2 text-[11px]">
             <span className="font-semibold text-gray-700">{fmt(draft.amount)}</span>
@@ -204,22 +246,55 @@ function DraftRow({
             className="overflow-hidden border-t border-gray-50 bg-gray-50/50"
           >
             <div className="space-y-2 px-3 py-3">
-              {draft.subject && (
-                <div>
-                  <div className="text-[9px] font-bold uppercase tracking-widest text-gray-400">
-                    Subject
+              {editable ? (
+                <>
+                  <label className="block">
+                    <span className="text-[9px] font-bold uppercase tracking-widest text-gray-400">Subject</span>
+                    <input
+                      type="text"
+                      value={text.subject}
+                      maxLength={200}
+                      onChange={(e) => onChange({ ...text, subject: e.target.value })}
+                      className="mt-0.5 w-full rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-[12px] font-semibold text-gray-700 outline-none focus:border-primary/50"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-[9px] font-bold uppercase tracking-widest text-gray-400">
+                      Message <span className="font-medium normal-case tracking-normal text-gray-400">· edit before sending</span>
+                    </span>
+                    <textarea
+                      value={text.message}
+                      maxLength={5000}
+                      rows={Math.min(10, Math.max(4, Math.ceil(text.message.length / 70)))}
+                      onChange={(e) => onChange({ ...text, message: e.target.value })}
+                      className="mt-0.5 w-full resize-y rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-[12px] leading-[1.6] text-gray-700 outline-none focus:border-primary/50"
+                    />
+                  </label>
+                  {edited && (
+                    <button
+                      type="button"
+                      onClick={onReset}
+                      className="flex items-center gap-1 text-[11px] font-medium text-gray-400 hover:text-gray-600"
+                    >
+                      <RotateCcw size={11} />
+                      Restore Capita's draft
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  {text.subject && (
+                    <div>
+                      <div className="text-[9px] font-bold uppercase tracking-widest text-gray-400">Subject</div>
+                      <div className="text-[12px] font-semibold text-gray-700">{text.subject}</div>
+                    </div>
+                  )}
+                  <div>
+                    <div className="text-[9px] font-bold uppercase tracking-widest text-gray-400">Message</div>
+                    <p className="whitespace-pre-wrap text-[12px] leading-[1.6] text-gray-700">{text.message}</p>
                   </div>
-                  <div className="text-[12px] font-semibold text-gray-700">{draft.subject}</div>
-                </div>
+                </>
               )}
-              <div>
-                <div className="text-[9px] font-bold uppercase tracking-widest text-gray-400">
-                  Message
-                </div>
-                <p className="whitespace-pre-wrap text-[12px] leading-[1.6] text-gray-700">
-                  {draft.message}
-                </p>
-              </div>
             </div>
           </motion.div>
         )}
@@ -230,19 +305,54 @@ function DraftRow({
 
 // ─── Main card ──────────────────────────────────────────────────────────────
 
-export function AISkillPlanCard({ skill, onApproveAll, onApproveOne, onRejectAll }: Props) {
+const originalText = (d: Draft): DraftText => ({ subject: d.subject || '', message: d.message || '' });
+
+export function AISkillPlanCard({ skill, onApproveAll, onRejectAll }: Props) {
   const [approved, setApproved] = useState<Set<string>>(
     () => new Set((skill.drafts || []).map((d) => d.id)),
   );
+  const [edits, setEdits] = useState<Record<string, DraftText>>({});
   const [stepsOpen, setStepsOpen] = useState(false);
   const [phase, setPhase] = useState<'review' | 'sending' | 'done' | 'rejected'>('review');
   const [sendError, setSendError] = useState<string | null>(null);
   const [sendResult, setSendResult] = useState<SendResult | null>(null);
+  // When the drafts were first shown: decision latency is part of the study log.
+  const shownAt = useRef(Date.now());
 
   const drafts = skill.drafts || [];
   const hasDrafts = drafts.length > 0;
   const approvedCount = approved.size;
   const requiresApproval = skill.requiresApproval && hasDrafts;
+
+  const textOf = (d: Draft): DraftText => edits[d.id] ?? originalText(d);
+  const isEdited = (d: Draft) => {
+    const t = textOf(d);
+    const o = originalText(d);
+    return t.subject !== o.subject || t.message !== o.message;
+  };
+  const setText = (d: Draft, next: DraftText) => setEdits((prev) => ({ ...prev, [d.id]: next }));
+  const resetText = (d: Draft) =>
+    setEdits((prev) => {
+      const next = { ...prev };
+      delete next[d.id];
+      return next;
+    });
+
+  /** What the server needs: the text as sent plus the agent's original. */
+  const payload = (d: Draft, latencyMs: number): SweepDraftPayload => {
+    const t = textOf(d);
+    return {
+      id: d.id,
+      invoiceId: d.invoiceId,
+      customerId: d.customerId ?? null,
+      customerName: d.customerName,
+      subject: t.subject,
+      message: t.message,
+      original: originalText(d),
+      personalizedWith: d.personalizedWith,
+      latencyMs,
+    };
+  };
 
   const toggleDraft = (id: string) => {
     setApproved((prev) => {
@@ -258,10 +368,19 @@ export function AISkillPlanCard({ skill, onApproveAll, onApproveOne, onRejectAll
       setSendError('Sending is not available for this workflow yet.');
       return;
     }
+    const emptyDraft = drafts.find((d) => approved.has(d.id) && !textOf(d).message.trim());
+    if (emptyDraft) {
+      setSendError(`The message to ${emptyDraft.customerName} is empty. Write one or untick it.`);
+      return;
+    }
     setSendError(null);
     setPhase('sending');
+    const latencyMs = Date.now() - shownAt.current;
     try {
-      const result = await onApproveAll([...approved]);
+      const result = await onApproveAll(
+        drafts.filter((d) => approved.has(d.id)).map((d) => payload(d, latencyMs)),
+        drafts.filter((d) => !approved.has(d.id)).map((d) => payload(d, latencyMs)),
+      );
       if (result && result.sentCount === 0) {
         const firstError = result.results?.find((r) => r.status === 'failed')?.error;
         setSendError(firstError || 'None of the reminders could be sent.');
@@ -278,7 +397,8 @@ export function AISkillPlanCard({ skill, onApproveAll, onApproveOne, onRejectAll
 
   const handleReject = () => {
     setPhase('rejected');
-    onRejectAll?.();
+    const latencyMs = Date.now() - shownAt.current;
+    onRejectAll?.(drafts.map((d) => payload(d, latencyMs)));
   };
 
   return (
@@ -389,6 +509,11 @@ export function AISkillPlanCard({ skill, onApproveAll, onApproveOne, onRejectAll
                 draft={d}
                 approved={approved.has(d.id)}
                 onToggle={() => toggleDraft(d.id)}
+                text={textOf(d)}
+                edited={isEdited(d)}
+                editable={requiresApproval && phase === 'review'}
+                onChange={(next) => setText(d, next)}
+                onReset={() => resetText(d)}
               />
             ))}
           </div>
