@@ -55,7 +55,6 @@ const Layout = lazy(() => import('@/components/layout/Layout').then(module => ({
 const Customers = lazy(() => import('@/features/customers/pages/CustomersPage').then(module => ({ default: module.Customers })));
 const Payments = lazy(() => import('@/features/payments/pages/PaymentsPage').then(module => ({ default: module.Payments })));
 const Expenses = lazy(() => import('@/features/expenses/pages/ExpensesPage').then(module => ({ default: module.Expenses })));
-const Reports = lazy(() => import('@/features/reports/pages/ReportsPage').then(module => ({ default: module.Reports })));
 const Compliance = lazy(() => import('@/features/compliance/pages/CompliancePage').then(module => ({ default: module.Compliance })));
 const Profile = lazy(() => import('@/features/settings/pages/ProfilePage').then(module => ({ default: module.Profile })));
 const LoginPage = lazy(() => import('@/features/auth/pages/LoginPage').then(module => ({ default: module.LoginPage })));
@@ -139,7 +138,8 @@ function App() {
                           <Route path="payments" element={<Payments />} />
                           <Route path="expenses" element={<Expenses />} />
 
-                          <Route path="reports" element={<Reports />} />
+                          {/* Reports now live in the Control Room (Weekly report tab). */}
+                          <Route path="reports" element={<Navigate to="/dashboard?tab=reports" replace />} />
                           <Route path="compliance" element={<Compliance />} />
                           <Route path="calendar" element={<LiquidityCalendar />} />
                           <Route path="ai" element={<AIAssistantPage />} />

@@ -101,6 +101,7 @@ export const ENDPOINTS = {
     AI_BRAIN: '/ai/brain',
     AI_BRIEFING: '/ai/briefing',
     AI_PLAYBOOK: '/ai/playbook',
+    AI_WEEKLY_REPORT: '/ai/reports/weekly',
 
     // ─── AI Collections ────────────────────────────────────────────────
     AI_COLLECTIONS_DRAFT: '/ai/collections/generate-draft',

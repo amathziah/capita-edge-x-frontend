@@ -20,8 +20,7 @@ export function Layout() {
   const isAIActive = location.pathname === '/dashboard/ai';
   const isCreateInvoice = /^\/dashboard\/invoices\/([^\/]+\/edit|new)$/.test(location.pathname);
   const isCompliancePage = location.pathname === '/dashboard/compliance';
-  const isReportsPage = location.pathname === '/dashboard/reports';
-  const isNoScrollPage = isAIActive || isCreateInvoice || isCompliancePage || isReportsPage;
+  const isNoScrollPage = isAIActive || isCreateInvoice || isCompliancePage;
 
   // 0. Persona Gate: Prevent sub-component mount/fetch until context is ready
   if (personaLoading || !organizationId) {

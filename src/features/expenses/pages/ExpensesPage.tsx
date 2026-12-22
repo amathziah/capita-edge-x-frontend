@@ -1,3 +1,4 @@
+import { inr } from '@/shared/utils/money';
 import { useState, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { Plus, Search, DollarSign, Tag, Loader2, X, Calendar, Receipt, Trash2, Edit2, Grid, Map as MapIcon, Shield } from "lucide-react";
@@ -239,7 +240,7 @@ export function Expenses() {
         {[
           {
             label: 'Total Expenses',
-            value: `₹${stats.total.toLocaleString()}`,
+            value: inr(stats.total),
             sub: 'All time',
             icon: DollarSign,
             gradient: 'from-teal-500 to-cyan-500',
@@ -252,7 +253,7 @@ export function Expenses() {
           },
           {
             label: 'This Month',
-            value: `₹${stats.thisMonth.toLocaleString()}`,
+            value: inr(stats.thisMonth),
             sub: new Date().toLocaleString('default', { month: 'long' }),
             icon: Calendar,
             gradient: 'from-violet-500 to-purple-500',
@@ -266,7 +267,7 @@ export function Expenses() {
           {
             label: 'Top Category',
             value: stats.topCategory ? stats.topCategory.name : 'N/A',
-            sub: stats.topCategory ? `₹${stats.topCategory.amount.toLocaleString()}` : 'No expenses yet',
+            sub: stats.topCategory ? inr(stats.topCategory.amount) : 'No expenses yet',
             icon: Tag,
             gradient: 'from-amber-500 to-orange-500',
             glow: 'shadow-amber-500/25',
@@ -444,12 +445,12 @@ export function Expenses() {
                       {/* Amount */}
                       <div className="flex items-baseline gap-2 mb-3">
                         <span className="text-[22px] font-extrabold text-gray-900 tracking-tight">
-                          ₹{expense.amount.toLocaleString()}
+                          ₹{Number(expense.amount || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                         </span>
                         {expense.gstAmount !== undefined && expense.gstAmount > 0 && (
                           <span className={`text-[10px] font-bold ${theme.accent} bg-white/70 backdrop-blur px-1.5 py-0.5 rounded-md flex items-center gap-0.5`}>
                             <Shield size={9} />
-                            +₹{expense.gstAmount} GST
+                            +₹{Number(expense.gstAmount || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} GST
                           </span>
                         )}
                       </div>

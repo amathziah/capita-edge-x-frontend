@@ -40,7 +40,6 @@ const ICON_MAP: Record<string, React.ElementType> = {
 
   'marketplace': Globe,
   'compliance': ShieldCheck,
-  'reports': BarChart3,
   'team': Users,
   'sku-pl': BarChart3,
   'subscribers': Users,
@@ -60,7 +59,6 @@ const PATH_MAP: Record<string, string> = {
 
   'marketplace': '/dashboard/marketplace',
   'compliance': '/dashboard/compliance',
-  'reports': '/dashboard/reports',
   'team': '/dashboard/team',
   'sku-pl': '/dashboard/sku-pl',
   'subscribers': '/dashboard/subscribers',

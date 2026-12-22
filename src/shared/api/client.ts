@@ -1,3 +1,5 @@
+import { syncOrgClockFromHeaders } from '@/shared/utils/orgClock';
+import { emitLedgerChange, isLedgerWrite } from '@/shared/utils/ledgerEvents';
 import { supabase } from '@/shared/lib/supabaseClient';
 
 let _orgId: string | null = null;
@@ -94,6 +96,8 @@ class ApiClient {
             }
         }
 
+        syncOrgClockFromHeaders(response.headers);
+
         if (response.status === 403) {
             console.error('[ApiClient] Forbidden request to', endpoint);
         }
@@ -109,6 +113,9 @@ class ApiClient {
             }
             throw new Error(errorMessage);
         }
+
+        // Tell ledger-driven views (Today's plan, Company Brain, ...) the books changed.
+        if (isLedgerWrite(endpoint, options.method)) emitLedgerChange(endpoint, options.method || 'GET');
 
         if (response.status === 204) return {} as T;
 

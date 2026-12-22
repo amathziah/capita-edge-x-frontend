@@ -48,7 +48,7 @@ export const settingService = {
 };
 
 export const complianceService = {
-    getTasks: () => api.get<any[]>(ENDPOINTS.COMPLIANCE),
+    getTasks: () => api.get<any[]>(`${ENDPOINTS.COMPLIANCE}?limit=500`),
     saveTask: (task: any) => api.post<{ id: string }>(ENDPOINTS.COMPLIANCE, task),
     updateTask: (id: string, updates: any) => api.put(ENDPOINTS.COMPLIANCE_TASK(id), updates),
     deleteTask: (id: string) => api.delete(ENDPOINTS.COMPLIANCE_TASK(id))

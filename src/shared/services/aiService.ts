@@ -92,6 +92,41 @@ export interface DailyBriefing {
   skippedAsDone: number;
   sources: { id: string; label?: string; kind?: string }[];
   playbook?: { configured: boolean; tone: PlaybookTone; checks: string[] };
+  agents?: AgentStatus[];
+}
+export interface AgentStatus {
+  id: 'collections' | 'retention' | 'growth' | 'risk' | 'compliance';
+  name: string;
+  role: string;
+  status: 'action' | 'watch' | 'clear' | 'off';
+  actions: number;
+  goalIds: string[];
+  finding: string;
+}
+interface Metric { value: number; previous: number; changePct?: number | null; count?: number }
+export interface WeeklyReport {
+  week: { start: string; end: string; offset: number; partial: boolean; asOf: string };
+  currency: string;
+  metrics: {
+    invoiced: Metric;
+    collected: Metric;
+    expenses: Metric;
+    netCash: Metric;
+    collectionRatePct: number | null;
+    outstanding: number;
+    overdue: { value: number; count: number; newlyOverdueCount: number; newlyOverdueAmount: number };
+    revenueAtRisk: number | null;
+    customersAtRisk: number | null;
+  };
+  ageing: { d0_30: number; d31_60: number; d61_90: number; d90_plus: number };
+  trend: { weekStart: string; invoiced: number; collected: number; expenses: number }[];
+  topPayers: { name: string; amount: number }[];
+  largestInvoices: { invoiceNumber: string; customer: string; amount: number; date: string }[];
+  expenseCategories: { category: string; amount: number }[];
+  activity: { emailsSent: number; growthOutreach: number };
+  highlights: { tone: 'good' | 'bad' | 'neutral'; text: string }[];
+  narrative: { summary: string; recommendations: string[]; source: 'model' | 'template' };
+  basis: string;
 }
 export interface CompanyBrain {
   asOf: string | null;
@@ -344,6 +379,9 @@ export const aiService = {
   // The owner's business playbook: how the AI should understand the business and treat customers.
   getPlaybook: () => api.get<AIPlaybook>(ENDPOINTS.AI_PLAYBOOK),
   savePlaybook: (playbook: AIPlaybookInput) => api.put<AIPlaybook>(ENDPOINTS.AI_PLAYBOOK, playbook),
+
+  // Weekly report: numbers from the books, narrative by the Reporting agent. offset 0 = this week so far.
+  getWeeklyReport: (offset = 1) => api.get<WeeklyReport>(`${ENDPOINTS.AI_WEEKLY_REPORT}?offset=${offset}`),
 
   // Control Room daily plan: goals + approval-gated actions, prepared on open.
   getDailyBriefing: (refresh = false) =>

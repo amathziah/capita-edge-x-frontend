@@ -70,7 +70,6 @@ export const PERSONA_CONFIGS: Record<Segment, PersonaConfig> = {
       { id: 'customers',    label: 'Customers',    section: 'revenue-ops' },
       { id: 'compliance',   label: 'Compliance',   section: 'spend-assets' },
       { id: 'expenses',     label: 'Expenses',     section: 'spend-assets' },
-      { id: 'reports',      label: 'Reports',      section: 'analytics' },
     ],
   },
 
@@ -112,7 +111,6 @@ export const PERSONA_CONFIGS: Record<Segment, PersonaConfig> = {
       { id: 'projects',     label: 'Projects',     section: 'revenue-ops', comingSoon: true },
       { id: 'expenses',     label: 'Expenses',     section: 'spend-assets' },
       { id: 'compliance',   label: 'Compliance',   section: 'spend-assets' },
-      { id: 'reports',      label: 'Reports',      section: 'analytics' },
       { id: 'team',         label: 'Team',         section: 'analytics', comingSoon: true },
     ],
   },
@@ -156,7 +154,6 @@ export const PERSONA_CONFIGS: Record<Segment, PersonaConfig> = {
       { id: 'expenses',     label: 'Expenses',     section: 'spend-assets' },
 
       { id: 'compliance',   label: 'Compliance',   section: 'spend-assets' },
-      { id: 'reports',      label: 'Reports',      section: 'analytics' },
       { id: 'sku-pl',       label: 'SKU P&L',      section: 'analytics', comingSoon: true },
     ],
   },
@@ -198,7 +195,6 @@ export const PERSONA_CONFIGS: Record<Segment, PersonaConfig> = {
       { id: 'customers',    label: 'Customers',    section: 'revenue-ops' },
       { id: 'subscribers',  label: 'Subscribers',  section: 'revenue-ops', comingSoon: true },
       { id: 'compliance',   label: 'Compliance',   section: 'spend-assets' },
-      { id: 'reports',      label: 'Reports',      section: 'analytics' },
       { id: 'mrr',          label: 'MRR',          section: 'analytics', comingSoon: true },
     ],
   },
@@ -240,7 +236,6 @@ export const PERSONA_CONFIGS: Record<Segment, PersonaConfig> = {
       { id: 'clients',      label: 'Clients',      section: 'revenue-ops' },
       { id: 'expenses',     label: 'Expenses',     section: 'spend-assets' },
       { id: 'compliance',   label: 'Compliance',   section: 'spend-assets' },
-      { id: 'reports',      label: 'Reports',      section: 'analytics' },
     ],
   },
 };

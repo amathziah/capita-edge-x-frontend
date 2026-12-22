@@ -1,3 +1,5 @@
+import { useLedgerRefresh } from '@/shared/hooks/useLedgerRefresh';
+import { appNow, dataAsOf, orgCurrency } from '@/shared/utils/orgClock';
 import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useData } from '@/app/providers/DataContext';
@@ -12,16 +14,20 @@ import {
     FileText,
     CreditCard,
     LayoutGrid,
-    Network,
     AlertCircle,
     ChevronDown,
     Plus,
-    Brain
+    Brain,
+    Sparkles,
+    FileBarChart2,
+    Bot as BotIcon,
 } from 'lucide-react';
 import { CompanyBrain } from '@/features/dashboard/components/CompanyBrain';
+import { AgentTeam } from '@/features/dashboard/components/AgentTeam';
 import { TodaysBriefing } from '@/features/dashboard/components/TodaysBriefing';
+import { WeeklyReport } from '@/features/dashboard/components/WeeklyReport';
+import { inr, inrCompact } from '@/shared/utils/money';
 import { motion, AnimatePresence } from 'framer-motion';
-import { InvoiceQuickView } from '@/features/invoices/components/InvoiceQuickView';
 import { SYNC_STEPS } from '@/shared/utils/aiLoadingSteps';
 
 const getInvoiceBalanceDue = (invoice: any) => {
@@ -56,7 +62,17 @@ export const ControlRoom = () => {
     const { businessType, loading: personaLoading } = usePersona();
     const navigate = useNavigate();
     const { invoices, payments, customers, expenses, stats, loading, refreshData } = useData();
-    const [viewMode, setViewMode] = useState<'grid' | 'map' | 'brain'>('grid');
+    type ControlTab = 'today' | 'team' | 'overview' | 'reports' | 'brain';
+    const [viewMode, setViewModeState] = useState<ControlTab>(() => {
+        const t = new URLSearchParams(window.location.search).get('tab');
+        return (['today', 'team', 'overview', 'reports', 'brain'] as const).includes(t as ControlTab) ? (t as ControlTab) : 'today';
+    });
+    const setViewMode = (tab: ControlTab) => {
+        setViewModeState(tab);
+        const url = new URL(window.location.href);
+        url.searchParams.set('tab', tab);
+        window.history.replaceState(null, '', url);
+    };
     const [currentStep, setCurrentStep] = useState(SYNC_STEPS[0]);
     const [showQuickActions, setShowQuickActions] = useState(false);
 
@@ -64,6 +80,8 @@ export const ControlRoom = () => {
     useEffect(() => {
         refreshData(['invoices', 'stats', 'payments', 'customers', 'expenses']);
     }, [refreshData]);
+    // Keep the Overview numbers in step when the books change (any tab, any page).
+    useLedgerRefresh(() => refreshData(['invoices', 'stats', 'payments', 'customers', 'expenses']));
 
     useEffect(() => {
         const closeMenu = () => setShowQuickActions(false);
@@ -149,7 +167,7 @@ export const ControlRoom = () => {
     const solopreneurMetrics = useMemo(() => {
         if (!isSolopreneur) return null;
 
-        const now = new Date();
+        const now = appNow();
         const currentMonth = now.getMonth();
         const currentYear = now.getFullYear();
 
@@ -242,40 +260,10 @@ export const ControlRoom = () => {
                             {isSolopreneur ? "Control Room" : "Control Room"}
                         </h1>
                         <p className="mt-1 text-[11px] font-bold tracking-wide text-gray-500 sm:text-xs">
-                            {isSolopreneur ? "Your financial overview" : `${businessType || 'New'} Persona Matrix Active`}
+                            {isSolopreneur ? "Your AI CFO's plan, reports and business at a glance" : `${businessType || 'New'} Persona Matrix Active`}
                         </p>
-                        {isSolopreneur && (
-                            <p className="mt-2 max-w-2xl text-[11px] font-medium text-gray-400 sm:text-xs">
-                                Monthly cards show this month. Overdue shows unpaid late invoices across your workspace right now.
-                            </p>
-                        )}
                     </div>
                     <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
-                        <div className="flex w-full items-center justify-center rounded-xl border border-gray-200 bg-white p-1 shadow-sm sm:w-auto sm:justify-start">
-                            <button
-                                onClick={() => setViewMode('grid')}
-                                className={`flex min-h-[44px] flex-1 items-center justify-center rounded-lg px-3 transition-all sm:min-w-[44px] sm:flex-none sm:px-2 ${viewMode === 'grid' ? 'bg-gray-100 text-gray-900 shadow-sm' : 'text-gray-400 hover:text-gray-600'}`}
-                                title="Grid View"
-                            >
-                                <LayoutGrid size={18} />
-                            </button>
-                                <button
-                                    onClick={() => setViewMode('map')}
-                                    className={`flex min-h-[44px] flex-1 items-center justify-center rounded-lg px-3 transition-all sm:min-w-[44px] sm:flex-none sm:px-2 ${viewMode === 'map' ? 'bg-emerald-50 text-emerald-600 shadow-sm' : 'text-gray-400 hover:text-gray-600'}`}
-                                    title="Workflow Map"
-                                >
-                                    <Network size={18} />
-                                </button>
-                                <button
-                                    onClick={() => setViewMode('brain')}
-                                    className={`flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3 transition-all sm:flex-none ${viewMode === 'brain' ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-sm' : 'text-gray-400 hover:text-gray-600'}`}
-                                    title="Company Brain"
-                                >
-                                    <Brain size={18} />
-                                    <span className="text-xs font-bold">Brain</span>
-                                </button>
-                        </div>
-
                         <div className="relative w-full sm:w-auto">
                             <button
                                 onClick={(event) => {
@@ -312,36 +300,49 @@ export const ControlRoom = () => {
                     </div>
                 </motion.div>
 
-                <div className="mb-6 sm:mb-8"><TodaysBriefing /></div>
+                {dataAsOf() && (
+                    <div className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900" role="note">
+                        <span className="font-bold">Historical dataset</span>
+                        <span>Real ledger read as of {new Date(`${dataAsOf()}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}. "Today", overdue days and weekly reports use that date. Amounts in {orgCurrency()}.</span>
+                    </div>
+                )}
+
+                <nav className="mb-5 flex gap-1 overflow-x-auto rounded-xl border border-gray-200 bg-white p-1 shadow-sm sm:mb-6 sm:w-fit" aria-label="Control Room views">
+                    {([
+                        ['today', 'Today', Sparkles],
+                        ['team', 'AI team', BotIcon],
+                        ['overview', 'Overview', LayoutGrid],
+                        ['reports', 'Weekly report', FileBarChart2],
+                        ['brain', 'Company brain', Brain],
+                    ] as const).map(([id, label, Icon]) => (
+                        <button
+                            key={id}
+                            onClick={() => setViewMode(id)}
+                            aria-current={viewMode === id ? 'page' : undefined}
+                            className={`flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg px-3.5 text-[13px] font-semibold transition-all ${viewMode === id ? 'bg-slate-900 text-white shadow-sm' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900'}`}
+                        >
+                            <Icon size={15} />
+                            {label}
+                        </button>
+                    ))}
+                </nav>
 
                 <AnimatePresence mode="wait">
-                    {viewMode === 'brain' ? (
-                        <motion.div
-                            key="brain"
-                            initial={{ opacity: 0, scale: 0.98 }}
-                            animate={{ opacity: 1, scale: 1 }}
-                            exit={{ opacity: 0, scale: 0.98 }}
-                        >
-                            <CompanyBrain />
+                    {viewMode === 'today' ? (
+                        <motion.div key="today" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}>
+                            <TodaysBriefing onOpenReport={() => setViewMode('reports')} onOpenTeam={() => setViewMode('team')} />
                         </motion.div>
-                    ) : viewMode === 'map' ? (
-                        <motion.div
-                            key="map"
-                            initial={{ opacity: 0, scale: 0.98 }}
-                            animate={{ opacity: 1, scale: 1 }}
-                            exit={{ opacity: 0, scale: 0.98 }}
-                            className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden"
-                        >
-                            <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
-                                <h3 className="text-sm font-bold text-gray-900">Invoice Snapshot</h3>
-                                <button
-                                    onClick={() => navigate('/dashboard/invoices')}
-                                    className="text-xs font-semibold text-teal-600 hover:text-teal-700 transition-colors"
-                                >
-                                    View all →
-                                </button>
-                            </div>
-                            <InvoiceQuickView invoices={invoices} />
+                    ) : viewMode === 'team' ? (
+                        <motion.div key="team" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}>
+                            <AgentTeam />
+                        </motion.div>
+                    ) : viewMode === 'reports' ? (
+                        <motion.div key="reports" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}>
+                            <WeeklyReport />
+                        </motion.div>
+                    ) : viewMode === 'brain' ? (
+                        <motion.div key="brain" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}>
+                            <CompanyBrain />
                         </motion.div>
                     ) : (
                         <motion.div
@@ -371,7 +372,7 @@ export const ControlRoom = () => {
                                                 </div>
                                                 <div>
                                                     <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Monthly Recurring Revenue</p>
-                                                    <h3 className={metricValueClass}>₹{(totalCollected / 1000).toFixed(1)}k</h3>
+                                                    <h3 className={metricValueClass}>{inrCompact(totalCollected)}</h3>
                                                     <p className="text-sm text-indigo-600 mt-2 font-medium">Growth Mode Active</p>
                                                 </div>
                                             </div>
@@ -455,7 +456,7 @@ export const ControlRoom = () => {
                                                 </div>
                                                 <div>
                                                     <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Pending Revenue</p>
-                                                    <h3 className={metricValueClass}>₹{(totalPending / 1000).toFixed(1)}k</h3>
+                                                    <h3 className={metricValueClass}>{inrCompact(totalPending)}</h3>
                                                     <p className="text-sm text-emerald-600 mt-2 font-medium">{pendingCount} active invoices</p>
                                                 </div>
                                             </div>
@@ -475,7 +476,7 @@ export const ControlRoom = () => {
                                                 </div>
                                                 <div>
                                                     <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Cash Collected</p>
-                                                    <h3 className={metricValueClass}>₹{(totalCollected / 1000).toFixed(1)}k</h3>
+                                                    <h3 className={metricValueClass}>{inrCompact(totalCollected)}</h3>
                                                     <p className="text-sm text-emerald-600 mt-2 font-medium">This month</p>
                                                 </div>
                                             </div>
@@ -539,7 +540,7 @@ export const ControlRoom = () => {
                                                 </div>
                                                 <div>
                                                     <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Invoiced This Month</p>
-                                                    <h3 className={metricValueStrongClass}>₹{solopreneurMetrics.totalInvoicedMonth.toLocaleString()}</h3>
+                                                    <h3 className={metricValueStrongClass}>{inr(solopreneurMetrics.totalInvoicedMonth)}</h3>
                                                     <p className="text-xs text-gray-500 mt-2 font-medium">Invoices dated in the current month</p>
                                                 </div>
                                             </div>
@@ -558,7 +559,7 @@ export const ControlRoom = () => {
                                                 </div>
                                                 <div>
                                                     <p className="text-[10px] font-black text-amber-600 uppercase tracking-widest mb-1">Total Overdue Now</p>
-                                                    <h3 className={metricValueStrongClass}>₹{solopreneurMetrics.totalOverdueAmount.toLocaleString()}</h3>
+                                                    <h3 className={metricValueStrongClass}>{inr(solopreneurMetrics.totalOverdueAmount)}</h3>
                                                     <p className="text-xs text-amber-600 mt-2 font-bold">{solopreneurMetrics.overdueCount} late invoices still unpaid</p>
                                                 </div>
                                             </div>
@@ -577,7 +578,7 @@ export const ControlRoom = () => {
                                                 </div>
                                                 <div>
                                                     <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Collected This Month</p>
-                                                    <h3 className={metricValueStrongClass}>₹{solopreneurMetrics.totalCollectedMonth.toLocaleString()}</h3>
+                                                    <h3 className={metricValueStrongClass}>{inr(solopreneurMetrics.totalCollectedMonth)}</h3>
                                                     <p className="text-xs text-emerald-600 mt-2 font-medium">{solopreneurMetrics.collectionRate}% of this month&apos;s invoiced amount</p>
                                                 </div>
                                             </div>
@@ -601,7 +602,7 @@ export const ControlRoom = () => {
                                                 </div>
                                                 <div>
                                                     <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Pending Revenue</p>
-                                                    <h3 className={metricValueClass}>₹{(totalPending / 1000).toFixed(1)}k</h3>
+                                                    <h3 className={metricValueClass}>{inrCompact(totalPending)}</h3>
                                                     <p className="text-sm text-emerald-600 mt-2 font-medium">{pendingCount} invoices pending</p>
                                                 </div>
                                             </div>
@@ -622,7 +623,7 @@ export const ControlRoom = () => {
                                                 </div>
                                                 <div>
                                                     <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Action Required</p>
-                                                    <h3 className={metricValueClass}>₹{(totalOverdue / 1000).toFixed(1)}k</h3>
+                                                    <h3 className={metricValueClass}>{inrCompact(totalOverdue)}</h3>
                                                     <p className="text-sm text-amber-600 mt-2 font-medium">{overdueCount} overdue payments</p>
                                                 </div>
                                             </div>
@@ -642,7 +643,7 @@ export const ControlRoom = () => {
                                                 </div>
                                                 <div>
                                                     <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Cash Collected</p>
-                                                    <h3 className={metricValueClass}>₹{(totalCollected / 1000).toFixed(1)}k</h3>
+                                                    <h3 className={metricValueClass}>{inrCompact(totalCollected)}</h3>
                                                     <p className="text-sm text-emerald-600 mt-2 font-medium">This year</p>
                                                 </div>
                                             </div>
@@ -673,7 +674,7 @@ export const ControlRoom = () => {
                                                     <div className="p-2 bg-emerald-100 text-emerald-600 rounded-lg shrink-0"><CreditCard size={16} /></div>
                                                     <div className="min-w-0">
                                                         <h3 className="text-sm font-bold text-gray-900">Payment Received</h3>
-                                                        <p className="mt-0.5 text-sm text-gray-500">₹{pay.amount.toLocaleString()} via {pay.method}</p>
+                                                        <p className="mt-0.5 text-sm text-gray-500">{inr(pay.amount)} via {pay.method}</p>
                                                         <span className="text-xs text-emerald-500 mt-2 block">{new Date(pay.createdAt || 0).toLocaleTimeString()}</span>
                                                     </div>
                                                 </div>
@@ -693,7 +694,7 @@ export const ControlRoom = () => {
                                                     <div className="p-2 bg-emerald-100 text-emerald-600 rounded-lg shrink-0"><CheckCircle2 size={16} /></div>
                                                     <div className="min-w-0">
                                                         <h3 className="text-sm font-bold text-gray-900">Invoice {inv.status === 'draft' ? 'Draft' : 'Sent'}</h3>
-                                                        <p className="mt-0.5 text-sm text-gray-500">#{inv.invoiceNumber} to {inv.buyer?.name} - ₹{inv.total.toLocaleString()}</p>
+                                                        <p className="mt-0.5 text-sm text-gray-500">#{inv.invoiceNumber} to {inv.buyer?.name} - {inr(inv.total)}</p>
                                                         <span className="text-xs text-gray-400 mt-2 block">{new Date(inv.createdAt || new Date()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                                                     </div>
                                                 </div>
@@ -722,7 +723,7 @@ export const ControlRoom = () => {
                                         {isSolopreneur && solopreneurMetrics && solopreneurMetrics.whoOwesMe.length > 0 ? (
                                             solopreneurMetrics.whoOwesMe.map((inv) => {
                                                 const dueDate = new Date(inv.dueDate);
-                                                const diff = Math.floor((new Date().getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));
+                                                const diff = Math.floor((appNow().getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));
                                                 
                                                 return (
                                                     <div key={inv.id} className="group flex flex-col gap-3 rounded-2xl border border-gray-100 p-4 transition hover:bg-gray-50 sm:flex-row sm:items-center sm:justify-between">
@@ -737,7 +738,7 @@ export const ControlRoom = () => {
                                                         </div>
                                                         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-6">
                                                             <div className="text-left sm:text-right">
-                                                                <div className="text-sm font-black text-gray-900">₹{getInvoiceBalanceDue(inv).toLocaleString()}</div>
+                                                                <div className="text-sm font-black text-gray-900">{inr(getInvoiceBalanceDue(inv))}</div>
                                                                 <div className="text-[10px] text-amber-500 font-bold uppercase">Overdue</div>
                                                             </div>
                                                             <button 
@@ -761,7 +762,7 @@ export const ControlRoom = () => {
                                                         </div>
                                                     </div>
                                                     <div className="text-left sm:text-right">
-                                                        <div className="text-sm font-bold text-gray-900">₹{getInvoiceBalanceDue(inv).toLocaleString()}</div>
+                                                        <div className="text-sm font-bold text-gray-900">{inr(getInvoiceBalanceDue(inv))}</div>
                                                         <div className="text-xs text-amber-500 group-hover:font-medium">Overdue</div>
                                                     </div>
                                                 </div>

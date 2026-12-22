@@ -1,11 +1,13 @@
+import { useLedgerRefresh } from '@/shared/hooks/useLedgerRefresh';
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
     Sparkles, RefreshCw, ChevronDown, Wallet, ShieldAlert, TrendingUp, Repeat, Scale,
-    CheckCircle2, Target, MessageSquare, TrendingDown, Clock, BookOpen,
+    CheckCircle2, Target, MessageSquare, TrendingDown, Clock, BookOpen, Bot, FileBarChart2, CalendarClock,
 } from 'lucide-react';
-import { aiService, type DailyBriefing, type BriefingGoal } from '@/shared/services/aiService';
+import { inrCompact } from '@/shared/utils/money';
+import { aiService, type DailyBriefing, type BriefingGoal, type AgentStatus } from '@/shared/services/aiService';
 import { GrowthPlanActions } from '@/features/ai/components/GrowthPlanActions';
 
 /**
@@ -21,6 +23,7 @@ const GOAL_STYLE: Record<string, { icon: typeof Wallet; tint: string; ring: stri
     expand: { icon: TrendingUp, tint: 'bg-emerald-50 text-emerald-600', ring: 'border-emerald-100' },
     recurring: { icon: Repeat, tint: 'bg-violet-50 text-violet-600', ring: 'border-violet-100' },
     concentration: { icon: Scale, tint: 'bg-amber-50 text-amber-600', ring: 'border-amber-100' },
+    comply: { icon: CalendarClock, tint: 'bg-rose-50 text-rose-600', ring: 'border-rose-100' },
 };
 
 const COLLAPSE_KEY = 'capita.briefing.collapsed';
@@ -35,7 +38,7 @@ const Rich = ({ text }: { text: string }) => (
     </>
 );
 
-export const TodaysBriefing = () => {
+export const TodaysBriefing = ({ onOpenReport, onOpenTeam }: { onOpenReport?: () => void; onOpenTeam?: () => void }) => {
     const navigate = useNavigate();
     const [briefing, setBriefing] = useState<DailyBriefing | null>(null);
     const [loading, setLoading] = useState(true);
@@ -58,6 +61,8 @@ export const TodaysBriefing = () => {
     }, []);
 
     useEffect(() => { load(); }, [load]);
+    // Books changed elsewhere: rebuild the plan. Its own approvals are already shown on the cards.
+    useLedgerRefresh(() => load(), { ignore: (c) => c.endpoint.startsWith('/ai/actions') });
 
     const toggleCollapsed = () => {
         setCollapsed((c) => {
@@ -66,14 +71,19 @@ export const TodaysBriefing = () => {
         });
     };
 
-    const money = (v?: number | null) =>
-        v === null || v === undefined
-            ? '—'
-            : new Intl.NumberFormat('en-IN', { style: 'currency', currency: briefing?.currency || 'INR', maximumFractionDigits: 0, notation: v >= 1e7 ? 'compact' : 'standard' }).format(v);
+    const money = (v?: number | null) => inrCompact(v);
+    const openGoalFor = (agent: AgentStatus) => {
+        if (agent.goalIds[0]) {
+            setOpenGoal(agent.goalIds[0]);
+            if (collapsed) toggleCollapsed();
+            setTimeout(() => document.getElementById(`goal-${agent.goalIds[0]}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
+        }
+    };
 
     // Local date of when the plan was made (the server's date is UTC).
     const dateLabel = new Date(briefing?.generatedAt || Date.now()).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
     const timeLabel = briefing ? new Date(briefing.generatedAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : '';
+    const asOf = (briefing as any)?.asOf as string | null | undefined;
 
     return (
         <motion.section
@@ -102,7 +112,7 @@ export const TodaysBriefing = () => {
                             <>
                                 <p className="mt-2 max-w-3xl text-[15px] font-semibold leading-snug sm:text-base">{briefing.headline}</p>
                                 <p className="mt-1.5 text-[11px] text-slate-400">
-                                    Prepared by your AI CFO at {timeLabel} · numbers come straight from your books
+                                    {asOf ? <>Read as of the data's last day · numbers come straight from your books</> : <>Prepared by your AI CFO at {timeLabel} · numbers come straight from your books</>}
                                     {briefing.skippedAsDone > 0 && ` · ${briefing.skippedAsDone} already handled this week`}
                                 </p>
                             </>
@@ -120,10 +130,33 @@ export const TodaysBriefing = () => {
 
                 {briefing && !collapsed && (
                     <div className="relative mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                        <Kpi label="Run rate (yearly)" value={money(briefing.kpis.runRate)} trend={briefing.kpis.runRateTrendPct} />
+                        <Kpi label="Run rate (yearly)" value={money(briefing.kpis.runRate)} trend={briefing.kpis.runRateTrendPct}
+                            sub={!briefing.kpis.runRate ? 'no invoices in the last 90 days' : 'last 90 days × 4'} />
                         <Kpi label="Overdue" value={money(briefing.kpis.overdue)} sub={`${briefing.kpis.overdueCount} invoice(s)`} />
                         <Kpi label="Revenue at risk" value={money(briefing.kpis.revenueAtRisk)} sub={`${briefing.kpis.customersAtRisk} customer(s)`} />
                         <Kpi label="Ready for you" value={String(briefing.actionCount)} sub="drafted actions" />
+                    </div>
+                )}
+
+                {briefing?.agents && !collapsed && (
+                    <div className="relative mt-3">
+                        <p className="mb-1.5 flex items-center justify-between gap-1.5 text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                            <span className="flex items-center gap-1.5"><Bot size={12} /> Your AI team today</span>
+                            {onOpenTeam && <button onClick={onOpenTeam} className="normal-case tracking-normal text-[11px] font-semibold text-emerald-300 hover:text-emerald-200">See how they work together →</button>}
+                        </p>
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                            {briefing.agents.map((a) => <AgentCard key={a.id} agent={a} onClick={() => openGoalFor(a)} />)}
+                            <button
+                                onClick={onOpenReport}
+                                className="group rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-left transition hover:bg-white/10"
+                            >
+                                <span className="flex items-center justify-between">
+                                    <span className="text-[12px] font-bold text-white">Reporting agent</span>
+                                    <StatusDot status="ready" />
+                                </span>
+                                <span className="mt-0.5 flex items-center gap-1 text-[10.5px] text-slate-400"><FileBarChart2 size={10} /> Weekly report ready →</span>
+                            </button>
+                        </div>
                     </div>
                 )}
             </div>
@@ -183,6 +216,38 @@ export const TodaysBriefing = () => {
     );
 };
 
+const STATUS_STYLE: Record<string, { dot: string; label: string }> = {
+    action: { dot: 'bg-emerald-400', label: 'drafts ready' },
+    watch: { dot: 'bg-amber-400', label: 'watching' },
+    clear: { dot: 'bg-slate-500', label: 'all clear' },
+    off: { dot: 'bg-slate-700', label: 'off' },
+    ready: { dot: 'bg-sky-400', label: 'ready' },
+};
+
+const StatusDot = ({ status }: { status: string }) => (
+    <span className="flex items-center gap-1 text-[9.5px] font-semibold uppercase tracking-wide text-slate-400">
+        <span className={`h-1.5 w-1.5 rounded-full ${STATUS_STYLE[status]?.dot || 'bg-slate-500'} ${status === 'action' ? 'animate-pulse' : ''}`} />
+        {STATUS_STYLE[status]?.label}
+    </span>
+);
+
+const AgentCard = ({ agent, onClick }: { agent: AgentStatus; onClick: () => void }) => (
+    <button
+        onClick={onClick}
+        disabled={!agent.goalIds.length}
+        title={agent.finding}
+        className={`rounded-xl border border-white/10 px-3 py-2 text-left transition ${agent.status === 'off' ? 'bg-white/[0.02] opacity-60' : 'bg-white/5 hover:bg-white/10'} disabled:cursor-default`}
+    >
+        <span className="flex items-center justify-between gap-2">
+            <span className="truncate text-[12px] font-bold text-white">{agent.name}</span>
+            <StatusDot status={agent.status} />
+        </span>
+        <span className="mt-0.5 block truncate text-[10.5px] text-slate-400">
+            {agent.status === 'action' ? `${agent.actions} draft(s) · ${agent.role.toLowerCase()}` : agent.status === 'off' ? 'Off in your playbook' : agent.role}
+        </span>
+    </button>
+);
+
 const Kpi = ({ label, value, sub, trend }: { label: string; value: string; sub?: string; trend?: number | null }) => (
     <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2 backdrop-blur">
         <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
@@ -203,7 +268,7 @@ const GoalRow = ({ goal, index, open, onToggle }: { goal: BriefingGoal; index: n
     const style = GOAL_STYLE[goal.id] || GOAL_STYLE.collect;
     const Icon = style.icon;
     return (
-        <li>
+        <li id={`goal-${goal.id}`} className="scroll-mt-24">
             <button onClick={onToggle} className="flex w-full items-center gap-3 px-5 py-3.5 text-left transition hover:bg-gray-50/70 sm:px-6">
                 <span className="w-4 text-xs font-black text-gray-300">{index + 1}</span>
                 <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${style.tint}`}>
@@ -240,6 +305,11 @@ const GoalRow = ({ goal, index, open, onToggle }: { goal: BriefingGoal; index: n
                                 <span><span className="font-semibold">Goal:</span> {goal.target}</span>
                             </p>
                             {goal.actions.length > 0 && <GrowthPlanActions actions={goal.actions} flow="daily_briefing" />}
+                            {goal.id === 'comply' && (
+                                <Link to="/dashboard/compliance" className="inline-flex items-center gap-1 text-[12px] font-semibold text-rose-600 hover:text-rose-700">
+                                    Open the compliance calendar →
+                                </Link>
+                            )}
                         </div>
                     </motion.div>
                 )}

@@ -1,3 +1,4 @@
+import { useLedgerRefresh } from '@/shared/hooks/useLedgerRefresh';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Brain, RefreshCw, X, Users, Package, MessageSquare, Sparkles, ZoomIn, ZoomOut, Maximize2, Info } from 'lucide-react';
@@ -9,11 +10,14 @@ import { aiService, type BrainEdge, type BrainNode, type CompanyBrain as Brain_ 
  * layout is a small in-house force simulation, so no graph library is needed.
  */
 
-const W = 1000;
-const H = 640;
+const W = 1200;
+const H = 720;
+const CX = W / 2;
+const CY = H / 2;
 
 type Pos = { x: number; y: number };
 type Layer = 'products' | 'signals' | 'opportunities';
+type LabelBox = { x: number; y: number; anchor: 'start' | 'middle' | 'end'; text: string };
 
 const SEGMENT_COLOR: Record<string, string> = {
     healthy: '#10b981',
@@ -27,6 +31,7 @@ const SIGNAL_COLOR: Record<string, string> = {
     expansion_interest: '#6366f1',
 };
 const SEGMENT_LABEL: Record<string, string> = { healthy: 'Healthy', at_risk: 'At risk', lapsing: 'Lapsing' };
+const SEGMENT_ORDER: Record<string, number> = { lapsing: 0, at_risk: 1, healthy: 2 };
 
 const nodeColor = (n: BrainNode) => {
     if (n.type === 'business') return '#0f172a';
@@ -37,80 +42,114 @@ const nodeColor = (n: BrainNode) => {
 
 const radiusFor = (n: BrainNode, maxValue: number) => {
     if (n.type === 'business') return 26;
-    if (n.type === 'customer') return 7 + 13 * Math.sqrt((n.annualValue || 0) / (maxValue || 1));
-    if (n.type === 'product') return 6 + Math.min(10, (n.buyers || 0) * 1.5);
+    if (n.type === 'customer') return 6 + 11 * Math.sqrt((n.annualValue || 0) / (maxValue || 1));
+    if (n.type === 'product') return 5 + Math.min(8, (n.buyers || 0) * 1.2);
     return 5;
 };
 
-/** Deterministic force layout: same graph in, same picture out. */
+const shortLabel = (label: string, max = 22) => (label.length > max ? `${label.slice(0, max - 1)}…` : label);
+
+/**
+ * Deterministic radial layout: the business in the middle, customers on an
+ * inner ring grouped by health (lapsing → at risk → healthy, biggest first),
+ * products on an outer ring placed near the customers who buy them (so the
+ * "bought" lines stay short and rarely cross), messages beside their sender.
+ * A short collision pass then separates any overlapping nodes.
+ */
 function layout(nodes: BrainNode[], edges: BrainEdge[], radii: Map<string, number>): Map<string, Pos> {
-    const pos = new Map<string, Pos & { vx: number; vy: number }>();
-    const customers = nodes.filter((n) => n.type === 'customer');
-    const products = nodes.filter((n) => n.type === 'product');
-    const cx = W / 2;
-    const cy = H / 2;
-    const ring = (list: BrainNode[], r: number, offset = 0) =>
-        list.forEach((n, i) => {
-            const a = (i / Math.max(1, list.length)) * Math.PI * 2 + offset;
-            pos.set(n.id, { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r * 0.75, vx: 0, vy: 0 });
-        });
-    pos.set('business', { x: cx, y: cy, vx: 0, vy: 0 });
-    ring(customers, 170);
-    ring(products, 290, 0.3);
-    const parent = new Map(edges.filter((e) => e.type === 'SENT').map((e) => [e.target, e.source]));
-    nodes.filter((n) => n.type === 'signal').forEach((n, i) => {
-        const p = pos.get(parent.get(n.id) || 'business')!;
-        const a = i * 2.4;
-        pos.set(n.id, { x: p.x + Math.cos(a) * 30, y: p.y + Math.sin(a) * 30, vx: 0, vy: 0 });
+    const pos = new Map<string, Pos>();
+    pos.set('business', { x: CX, y: CY });
+
+    const customers = nodes
+        .filter((n) => n.type === 'customer')
+        .sort((a, b) => (SEGMENT_ORDER[a.segment || 'healthy'] ?? 3) - (SEGMENT_ORDER[b.segment || 'healthy'] ?? 3) || (b.annualValue || 0) - (a.annualValue || 0));
+    const stagger = customers.length > 22;
+    const angleOf = new Map<string, number>();
+    customers.forEach((n, i) => {
+        const a = -Math.PI / 2 + (i / Math.max(1, customers.length)) * Math.PI * 2;
+        const k = stagger ? (i % 2 ? 1.14 : 0.9) : 1;
+        angleOf.set(n.id, a);
+        pos.set(n.id, { x: CX + Math.cos(a) * 250 * k, y: CY + Math.sin(a) * 165 * k });
     });
 
-    const ideal: Record<BrainEdge['type'], number> = { CUSTOMER_OF: 150, BOUGHT: 120, SENT: 34, OPPORTUNITY: 140 };
-    const strength: Record<BrainEdge['type'], number> = { CUSTOMER_OF: 0.012, BOUGHT: 0.03, SENT: 0.12, OPPORTUNITY: 0.006 };
-    const list = nodes.map((n) => ({ n, p: pos.get(n.id)! }));
+    // Products: circular mean of their buyers' angles, then spread evenly in that order.
+    const buyersOf = new Map<string, string[]>();
+    edges.filter((e) => e.type === 'BOUGHT').forEach((e) => buyersOf.set(e.target, [...(buyersOf.get(e.target) || []), e.source]));
+    const products = nodes.filter((n) => n.type === 'product').map((n, i) => {
+        const angles = (buyersOf.get(n.id) || []).map((c) => angleOf.get(c)).filter((v): v is number => v !== undefined);
+        const want = angles.length
+            ? Math.atan2(angles.reduce((s, a) => s + Math.sin(a), 0), angles.reduce((s, a) => s + Math.cos(a), 0))
+            : (i / Math.max(1, nodes.length)) * Math.PI * 2;
+        return { n, want: (want + Math.PI * 2.5) % (Math.PI * 2) }; // 0 = top, clockwise
+    }).sort((a, b) => a.want - b.want);
+    products.forEach(({ n, want }, i) => {
+        const even = (i / Math.max(1, products.length)) * Math.PI * 2;
+        const a = even + (products[0]?.want || 0) - Math.PI / 2; // buyer order, evenly spaced
+        void want;
+        pos.set(n.id, { x: CX + Math.cos(a) * 430, y: CY + Math.sin(a) * 270 });
+    });
 
-    for (let iter = 0; iter < 320; iter++) {
-        const alpha = 1 - iter / 320;
+    // Messages: just outside their sender.
+    const sender = new Map(edges.filter((e) => e.type === 'SENT').map((e) => [e.target, e.source]));
+    const perSender = new Map<string, number>();
+    nodes.filter((n) => n.type === 'signal').forEach((n) => {
+        const from = sender.get(n.id) || 'business';
+        const p = pos.get(from) || { x: CX, y: CY };
+        const k = perSender.get(from) || 0;
+        perSender.set(from, k + 1);
+        const a = Math.atan2(p.y - CY, p.x - CX) + (k - 0.5) * 0.35;
+        pos.set(n.id, { x: p.x + Math.cos(a) * 30, y: p.y + Math.sin(a) * 30 });
+    });
+
+    // Collision pass: push apart overlapping nodes, keep the centre fixed.
+    const list = nodes.map((n) => ({ id: n.id, r: radii.get(n.id) || 5, p: pos.get(n.id)! })).filter((x) => x.p);
+    for (let iter = 0; iter < 80; iter++) {
+        let moved = false;
         for (let i = 0; i < list.length; i++) {
-            const a = list[i];
             for (let j = i + 1; j < list.length; j++) {
+                const a = list[i];
                 const b = list[j];
-                let dx = a.p.x - b.p.x;
-                let dy = a.p.y - b.p.y;
-                let d2 = dx * dx + dy * dy;
-                if (d2 < 0.01) { dx = (i - j) * 0.1; dy = 0.1; d2 = 0.02; }
-                const d = Math.sqrt(d2);
-                const minGap = (radii.get(a.n.id) || 5) + (radii.get(b.n.id) || 5) + 6;
-                const signalPair = a.n.type === 'signal' || b.n.type === 'signal';
-                let f = (signalPair ? 180 : 900) / d2;
-                if (d < minGap) f += (minGap - d) * 0.25;
-                const fx = (dx / d) * f * alpha;
-                const fy = (dy / d) * f * alpha;
-                a.p.vx += fx; a.p.vy += fy;
-                b.p.vx -= fx; b.p.vy -= fy;
+                const dx = b.p.x - a.p.x;
+                const dy = b.p.y - a.p.y;
+                const d = Math.hypot(dx, dy) || 0.01;
+                const min = a.r + b.r + 4;
+                if (d >= min) continue;
+                const push = (min - d) / 2;
+                const ux = dx / d;
+                const uy = dy / d;
+                if (a.id !== 'business') { a.p.x -= ux * push; a.p.y -= uy * push; }
+                if (b.id !== 'business') { b.p.x += ux * push; b.p.y += uy * push; }
+                moved = true;
             }
         }
-        for (const e of edges) {
-            const a = pos.get(e.source);
-            const b = pos.get(e.target);
-            if (!a || !b) continue;
-            const dx = b.x - a.x;
-            const dy = b.y - a.y;
-            const d = Math.sqrt(dx * dx + dy * dy) || 0.01;
-            const f = (d - ideal[e.type]) * strength[e.type] * alpha;
-            a.vx += (dx / d) * f; a.vy += (dy / d) * f;
-            b.vx -= (dx / d) * f; b.vy -= (dy / d) * f;
-        }
-        for (const { n, p } of list) {
-            if (n.type === 'business') { p.x = cx; p.y = cy; p.vx = p.vy = 0; continue; }
-            p.vx += (cx - p.x) * 0.002 * alpha;
-            p.vy += (cy - p.y) * 0.003 * alpha;
-            p.vx *= 0.6; p.vy *= 0.6;
-            p.x = Math.min(W - 20, Math.max(20, p.x + p.vx));
-            p.y = Math.min(H - 20, Math.max(20, p.y + p.vy));
-        }
+        if (!moved) break;
     }
-    return new Map([...pos].map(([id, p]) => [id, { x: p.x, y: p.y }]));
+    for (const { p } of list) {
+        p.x = Math.min(W - 16, Math.max(16, p.x));
+        p.y = Math.min(H - 16, Math.max(16, p.y));
+    }
+    return pos;
 }
+
+/** Label sits radially outside its node: right side reads left-to-right, left side right-to-left. */
+function labelFor(n: BrainNode, p: Pos, r: number, full = false): LabelBox {
+    const text = full ? n.label : n.type === 'business' ? shortLabel(n.label, 28) : shortLabel(n.label);
+    if (n.type === 'business') return { x: p.x, y: p.y + r + 16, anchor: 'middle', text };
+    const dx = p.x - CX;
+    const dy = p.y - CY;
+    const d = Math.hypot(dx, dy) || 1;
+    const ux = dx / d;
+    const uy = dy / d;
+    const gap = r + 5;
+    if (Math.abs(ux) < 0.3) return { x: p.x, y: p.y + (uy < 0 ? -gap - 2 : gap + 9), anchor: 'middle', text };
+    return { x: p.x + ux * gap, y: p.y + uy * gap + 3.5, anchor: ux > 0 ? 'start' : 'end', text };
+}
+
+const boxOf = (l: LabelBox, size: number) => {
+    const w = l.text.length * size * 0.56;
+    const x0 = l.anchor === 'start' ? l.x : l.anchor === 'end' ? l.x - w : l.x - w / 2;
+    return { x0: x0 - 2, x1: x0 + w + 2, y0: l.y - size, y1: l.y + 3 };
+};
 
 export const CompanyBrain = () => {
     const [brain, setBrain] = useState<Brain_ | null>(null);
@@ -136,9 +175,10 @@ export const CompanyBrain = () => {
     }, []);
 
     useEffect(() => { load(); }, [load]);
+    useLedgerRefresh(() => load());
 
     const money = useMemo(() => {
-        const fmt = new Intl.NumberFormat('en-IN', { style: 'currency', currency: brain?.currency || 'INR', maximumFractionDigits: 0 });
+        const fmt = new Intl.NumberFormat((brain?.currency || 'INR') === 'INR' ? 'en-IN' : 'en-GB', { style: 'currency', currency: brain?.currency || 'INR', maximumFractionDigits: 0 });
         return (v?: number | null) => (v === null || v === undefined ? '—' : fmt.format(v));
     }, [brain?.currency]);
 
@@ -186,6 +226,39 @@ export const CompanyBrain = () => {
                 .filter((o) => o.node),
         };
     }, [selected, edges, nodeById]);
+
+    /**
+     * Labels that fit: greedy by priority (focus first, then the business, customers
+     * needing attention, biggest customers, best-selling products); a label that would
+     * overlap one already placed is skipped. Hover or click shows any node's name.
+     */
+    const labels = useMemo(() => {
+        const size = (n: BrainNode) => (n.type === 'business' ? 13 : 10);
+        const rank = (n: BrainNode) => {
+            if (n.id === selectedId || n.id === hoverId) return 0;
+            if (neighbours?.has(n.id)) return 1;
+            if (n.type === 'business') return 2;
+            if (n.type === 'customer' && n.segment === 'lapsing') return 3 - Math.min(0.9, (radii.get(n.id) || 0) / 30);
+            if (n.type === 'customer' && n.segment === 'at_risk') return 4 - Math.min(0.9, (radii.get(n.id) || 0) / 30);
+            if (n.type === 'customer') return 5 - Math.min(0.9, (radii.get(n.id) || 0) / 30);
+            if (n.type === 'product') return 6 - Math.min(0.9, (n.buyers || 0) / 20);
+            return 9;
+        };
+        const candidates = nodes
+            .filter((n) => visible(n) && n.type !== 'signal' && (!neighbours || neighbours.has(n.id)))
+            .sort((a, b) => rank(a) - rank(b));
+        const placed: { id: string; label: LabelBox; size: number; box: ReturnType<typeof boxOf> }[] = [];
+        for (const n of candidates) {
+            const p = positions.get(n.id);
+            if (!p) continue;
+            const label = labelFor(n, p, radii.get(n.id) || 6, n.id === selectedId || n.id === hoverId);
+            const box = boxOf(label, size(n));
+            const clash = placed.some((o) => box.x0 < o.box.x1 && box.x1 > o.box.x0 && box.y0 < o.box.y1 && box.y1 > o.box.y0);
+            if (clash && rank(n) > 1) continue;
+            placed.push({ id: n.id, label, size: size(n), box });
+        }
+        return placed;
+    }, [nodes, positions, radii, visible, neighbours, selectedId, hoverId]);
 
     const zoom = (factor: number) => setView((v) => ({ ...v, k: Math.min(4, Math.max(0.4, v.k * factor)) }));
 
@@ -286,7 +359,7 @@ export const CompanyBrain = () => {
                     <svg
                         ref={svgRef}
                         viewBox={`0 0 ${W} ${H}`}
-                        className="h-[440px] w-full cursor-grab touch-none select-none active:cursor-grabbing sm:h-[560px]"
+                        className="h-[460px] w-full cursor-grab touch-none select-none active:cursor-grabbing sm:h-[620px]"
                         onPointerDown={(e) => {
                             if ((e.target as Element).closest('[data-node]')) return;
                             drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
@@ -310,7 +383,7 @@ export const CompanyBrain = () => {
                                 const a = positions.get(e.source)!;
                                 const b = positions.get(e.target)!;
                                 const lit = !neighbours || (neighbours.has(e.source) && neighbours.has(e.target));
-                                const base = { x1: a.x, y1: a.y, x2: b.x, y2: b.y, opacity: lit ? 1 : 0.08 };
+                                const base = { x1: a.x, y1: a.y, x2: b.x, y2: b.y, opacity: neighbours ? (lit ? 1 : 0.06) : e.type === 'OPPORTUNITY' ? 0.3 : 0.7 };
                                 const key = `${e.source}-${e.type}-${e.target}`;
                                 if (e.type === 'CUSTOMER_OF') return <line key={key} {...base} stroke="#cbd5e1" strokeWidth={0.8} strokeOpacity={0.5} />;
                                 if (e.type === 'SENT') return <line key={key} {...base} stroke="#a855f7" strokeWidth={1} strokeOpacity={0.6} />;
@@ -319,12 +392,12 @@ export const CompanyBrain = () => {
                                     const d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
                                     return (
                                         <line key={key} {...base} x2={b.x - ((b.x - a.x) / d) * (r + 3)} y2={b.y - ((b.y - a.y) / d) * (r + 3)}
-                                            stroke="#10b981" strokeWidth={2} strokeDasharray="6 5" markerEnd="url(#brain-arrow)">
-                                            <animate attributeName="stroke-dashoffset" from="22" to="0" dur="1.2s" repeatCount="indefinite" />
+                                            stroke="#10b981" strokeWidth={neighbours && lit ? 2 : 1.4} strokeDasharray="6 5" markerEnd="url(#brain-arrow)">
+                                            {(neighbours ? lit : shownEdges.length < 60) && <animate attributeName="stroke-dashoffset" from="22" to="0" dur="1.2s" repeatCount="indefinite" />}
                                         </line>
                                     );
                                 }
-                                return <line key={key} {...base} stroke="#94a3b8" strokeWidth={Math.min(5, 0.8 + e.weight * 0.6)} strokeOpacity={0.45} />;
+                                return <line key={key} {...base} stroke="#94a3b8" strokeWidth={Math.min(4, 0.6 + e.weight * 0.4)} strokeOpacity={neighbours ? 0.7 : 0.28} />;
                             })}
 
                             {nodes.filter(visible).map((n) => {
@@ -332,7 +405,6 @@ export const CompanyBrain = () => {
                                 const r = radii.get(n.id) || 6;
                                 const lit = !neighbours || neighbours.has(n.id);
                                 const isSelected = n.id === selectedId;
-                                const showLabel = n.type === 'business' || n.type === 'product' || (n.type === 'customer' && (r > 11 || n.segment !== 'healthy')) || (neighbours?.has(n.id) && n.type !== 'signal');
                                 return (
                                     <g
                                         key={n.id}
@@ -358,19 +430,23 @@ export const CompanyBrain = () => {
                                             <circle r={r} fill={nodeColor(n)} stroke={isSelected ? '#0f172a' : 'white'} strokeWidth={isSelected ? 3 : 2} />
                                         )}
                                         {n.type === 'business' && <Brain x={-10} y={-10} width={20} height={20} color="white" />}
-                                        {showLabel && (
-                                            <text
-                                                y={n.type === 'business' ? r + 16 : r + 12}
-                                                textAnchor="middle"
-                                                className="pointer-events-none"
-                                                style={{ fontSize: n.type === 'business' ? 13 : 10, fontWeight: n.type === 'business' ? 800 : 600, fill: '#334155', paintOrder: 'stroke', stroke: 'white', strokeWidth: 3 }}
-                                            >
-                                                {n.label.length > 22 ? `${n.label.slice(0, 21)}…` : n.label}
-                                            </text>
-                                        )}
+                                        <title>{n.label}</title>
                                     </g>
                                 );
                             })}
+
+                            {labels.map(({ id, label, size }) => (
+                                <text
+                                    key={`label-${id}`}
+                                    x={label.x}
+                                    y={label.y}
+                                    textAnchor={label.anchor}
+                                    className="pointer-events-none"
+                                    style={{ fontSize: size, fontWeight: id === 'business' ? 800 : id === selectedId ? 800 : 600, fill: id === selectedId ? '#0f172a' : '#334155', paintOrder: 'stroke', stroke: 'white', strokeWidth: 3, strokeLinejoin: 'round' }}
+                                >
+                                    {label.text}
+                                </text>
+                            ))}
                         </g>
                     </svg>
 
