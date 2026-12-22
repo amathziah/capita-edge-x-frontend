@@ -12,12 +12,14 @@ import {
   Sparkles,
   Pencil,
   Eye,
+  Mail,
+  Repeat,
 } from 'lucide-react';
 import { InvoiceDocumentPreview } from '../../invoices/components/InvoiceDocumentPreview';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-type ActionType = 'create_customer' | 'create_invoice_draft' | 'send_reminder';
+type ActionType = 'create_customer' | 'create_invoice_draft' | 'send_reminder' | 'send_customer_checkin' | 'setup_recurring_invoice';
 
 interface ActionPayload {
   type: ActionType;
@@ -67,6 +69,35 @@ const ACTION_CONFIG: Record<ActionType, {
     accentBg: 'rgba(245,158,11,0.08)',
     accentBorder: 'rgba(245,158,11,0.2)',
   },
+  send_customer_checkin: {
+    icon: Mail,
+    label: 'Customer Outreach',
+    description: 'The AI wants to email this customer to retain or grow the account.',
+    accent: '#8B5CF6',
+    accentBg: 'rgba(139,92,246,0.08)',
+    accentBorder: 'rgba(139,92,246,0.2)',
+  },
+  setup_recurring_invoice: {
+    icon: Repeat,
+    label: 'Recurring Billing',
+    description: 'The AI wants to save a recurring invoice schedule (auto-send off).',
+    accent: '#10B981',
+    accentBg: 'rgba(16,185,129,0.08)',
+    accentBorder: 'rgba(16,185,129,0.2)',
+  },
+};
+
+const APPROVE_LABEL: Partial<Record<ActionType, string>> = {
+  send_reminder: 'Approve & Send',
+  send_customer_checkin: 'Approve & Send',
+  setup_recurring_invoice: 'Approve & Save',
+};
+
+const OUTREACH_LABEL: Record<string, string> = {
+  checkin: 'Check-in',
+  winback: 'Win-back',
+  service_recovery: 'Service recovery',
+  expansion: 'Expansion offer',
 };
 
 // ─── Field renderers ─────────────────────────────────────────────────────────
@@ -130,8 +161,42 @@ function ActionPreview({ type, args, result }: {
       <>
         <DataRow label="Customer"  value={customer} />
         <DataRow label="Invoice #" value={invNum} />
-        <DataRow label="Channel"   value="Email" />
-        <DataRow label="Type"      value="Collection Reminder" />
+        <DataRow label="To"        value={a.recipientEmail || 'Email on the invoice'} />
+        <DataRow label="Amount due" value={a.amount !== undefined && a.amount !== null ? `₹${Number(a.amount).toLocaleString('en-IN')}` : undefined} />
+        <DataRow label="Subject"   value={a.subject} />
+        {a.message && (
+          <div className="py-2.5">
+            <div className="text-[11.5px] font-medium text-gray-400 mb-1">Message</div>
+            <div className="whitespace-pre-line rounded-lg bg-gray-50 px-3 py-2 text-[12px] leading-[1.55] text-gray-700">{a.message}</div>
+          </div>
+        )}
+      </>
+    );
+  }
+  if (type === 'send_customer_checkin') {
+    return (
+      <>
+        <DataRow label="Customer" value={a.customerName} />
+        <DataRow label="Type"     value={OUTREACH_LABEL[a.kind] || a.kind} />
+        <DataRow label="Channel"  value="Email (address on file)" />
+        <DataRow label="Subject"  value={a.subject} />
+        {a.message && (
+          <div className="py-2.5">
+            <div className="text-[11.5px] font-medium text-gray-400 mb-1">Message</div>
+            <div className="whitespace-pre-line rounded-lg bg-gray-50 px-3 py-2 text-[12px] leading-[1.55] text-gray-700">{a.message}</div>
+          </div>
+        )}
+      </>
+    );
+  }
+  if (type === 'setup_recurring_invoice') {
+    return (
+      <>
+        <DataRow label="Customer"   value={a.customerName} />
+        <DataRow label="Frequency"  value={a.frequency} />
+        <DataRow label="Amount"     value={a.amount ? `₹${Number(a.amount).toLocaleString('en-IN')}` : undefined} />
+        <DataRow label="First date" value={a.nextDueDate} />
+        <DataRow label="Auto-send"  value="Off: nothing is invoiced or emailed automatically" />
       </>
     );
   }
@@ -200,6 +265,8 @@ function SuccessState({ type, result, config }: {
     create_customer: `Customer "${result?.customer?.name || 'New Customer'}" has been added to your CRM.`,
     create_invoice_draft: `Draft invoice ${result?.invoice?.invoiceNumber || ''} has been created successfully.`,
     send_reminder: result?.message || 'Collection reminder has been queued.',
+    send_customer_checkin: result?.message || 'Email sent.',
+    setup_recurring_invoice: result?.message || 'Recurring schedule saved.',
   };
 
   return (
@@ -295,6 +362,10 @@ function SuccessState({ type, result, config }: {
   );
 }
 
+const EMAIL_DRAFT_TYPES: ActionType[] = ['send_reminder', 'send_customer_checkin'];
+const SUBJECT_MAX = 150;
+const MESSAGE_MAX = 2000;
+
 // ─── Main Component ────────────────────────────────────────────────────────────
 
 export function AIActionApprovalCard({ action, onApprove, onReject, onEdit }: AIActionApprovalCardProps) {
@@ -306,6 +377,16 @@ export function AIActionApprovalCard({ action, onApprove, onReject, onEdit }: AI
   const [showFullPreview, setShowFullPreview] = useState(false);
   const [approvalError, setApprovalError] = useState('');
 
+  // Email drafts (reminders, check-ins) can be edited before approval; what
+  // the owner approves is exactly what the server sends.
+  const isEmailDraft = EMAIL_DRAFT_TYPES.includes(action.type) && typeof action.args?.message === 'string';
+  const original = { subject: String(action.args?.subject || ''), message: String(action.args?.message || '') };
+  const [draft, setDraft] = useState(original);
+  const [editing, setEditing] = useState(false);
+  const edited = isEmailDraft && (draft.subject !== original.subject || draft.message !== original.message);
+  const draftInvalid = isEmailDraft && (!draft.subject.trim() || !draft.message.trim());
+  const effectiveAction: ActionPayload = isEmailDraft ? { ...action, args: { ...action.args, subject: draft.subject.trim(), message: draft.message.trim() } } : action;
+
   const config = ACTION_CONFIG[action.type] || ACTION_CONFIG.create_customer;
   const Icon = config.icon;
   const isInvoiceDraft = action.type === 'create_invoice_draft';
@@ -315,7 +396,8 @@ export function AIActionApprovalCard({ action, onApprove, onReject, onEdit }: AI
     setPhase('approving');
     setApprovalError('');
     try {
-      await onApprove(action);
+      await onApprove(effectiveAction);
+      setEditing(false);
       setPhase('done');
     } catch (error: any) {
       setPhase('preview');
@@ -481,10 +563,64 @@ export function AIActionApprovalCard({ action, onApprove, onReject, onEdit }: AI
 
               {/* Data preview for non-invoice or alongside preview */}
               <div className="py-1">
-                <div className="text-[10px] font-bold uppercase tracking-widest text-gray-300 pt-3 pb-1">
-                  Action Details
+                <div className="flex items-center justify-between pt-3 pb-1">
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-gray-300">Action Details</span>
+                  {isEmailDraft && phase === 'preview' && (
+                    <div className="flex items-center gap-2">
+                      {edited && !editing && (
+                        <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-600">Edited by you</span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setEditing((e) => !e)}
+                        disabled={editing && draftInvalid}
+                        className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-blue-600 transition-colors hover:bg-blue-50 hover:text-blue-700 disabled:opacity-40"
+                      >
+                        {editing ? <CheckCircle2 size={11} /> : <Pencil size={11} />}
+                        {editing ? 'Done' : 'Edit email'}
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <ActionPreview type={action.type} args={action.args} result={action.result} />
+                {editing ? (
+                  <div className="space-y-2.5 py-2">
+                    <ActionPreview type={action.type} args={{ ...action.args, subject: undefined, message: undefined }} result={action.result} />
+                    <label className="block">
+                      <span className="mb-1 block text-[11.5px] font-medium text-gray-400">Subject</span>
+                      <input
+                        value={draft.subject}
+                        maxLength={SUBJECT_MAX}
+                        onChange={(e) => setDraft((d) => ({ ...d, subject: e.target.value }))}
+                        className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-[12.5px] text-gray-800 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="mb-1 flex items-center justify-between text-[11.5px] font-medium text-gray-400">
+                        Message
+                        <span className="text-[10px] text-gray-300">{draft.message.length}/{MESSAGE_MAX}</span>
+                      </span>
+                      <textarea
+                        value={draft.message}
+                        maxLength={MESSAGE_MAX}
+                        rows={Math.min(14, Math.max(6, draft.message.split('\n').length + 1))}
+                        onChange={(e) => setDraft((d) => ({ ...d, message: e.target.value }))}
+                        className="w-full resize-y rounded-lg border border-gray-200 bg-white px-3 py-2 text-[12.5px] leading-[1.55] text-gray-800 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+                      />
+                    </label>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-gray-400">
+                        {draftInvalid ? <span className="text-red-500">Subject and message can't be empty.</span> : 'Your business name is added at the end automatically.'}
+                      </span>
+                      {edited && (
+                        <button type="button" onClick={() => setDraft(original)} className="font-semibold text-gray-500 hover:text-gray-800">
+                          Reset to AI draft
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <ActionPreview type={action.type} args={effectiveAction.args} result={action.result} />
+                )}
               </div>
 
               {/* Approve / Reject */}
@@ -493,7 +629,7 @@ export function AIActionApprovalCard({ action, onApprove, onReject, onEdit }: AI
                   <button
                     type="button"
                     onClick={handleApprove}
-                    disabled={isApproving || isRejecting}
+                    disabled={isApproving || isRejecting || draftInvalid}
                     className="flex flex-1 items-center justify-center gap-2 rounded-xl py-2.5 text-[13px] font-bold text-white shadow-md transition-all active:scale-95 disabled:opacity-60"
                     style={{
                       background: `linear-gradient(135deg, ${config.accent} 0%, ${config.accent}cc 100%)`,
@@ -505,7 +641,7 @@ export function AIActionApprovalCard({ action, onApprove, onReject, onEdit }: AI
                     ) : (
                       <CheckCircle2 size={14} />
                     )}
-                    {isApproving ? 'Executing…' : 'Approve & Create'}
+                    {isApproving ? 'Executing…' : edited ? 'Approve & Send your version' : APPROVE_LABEL[action.type] || 'Approve & Create'}
                   </button>
 
                   <button

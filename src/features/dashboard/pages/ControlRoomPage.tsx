@@ -15,8 +15,11 @@ import {
     Network,
     AlertCircle,
     ChevronDown,
-    Plus
+    Plus,
+    Brain
 } from 'lucide-react';
+import { CompanyBrain } from '@/features/dashboard/components/CompanyBrain';
+import { TodaysBriefing } from '@/features/dashboard/components/TodaysBriefing';
 import { motion, AnimatePresence } from 'framer-motion';
 import { InvoiceQuickView } from '@/features/invoices/components/InvoiceQuickView';
 import { SYNC_STEPS } from '@/shared/utils/aiLoadingSteps';
@@ -53,7 +56,7 @@ export const ControlRoom = () => {
     const { businessType, loading: personaLoading } = usePersona();
     const navigate = useNavigate();
     const { invoices, payments, customers, expenses, stats, loading, refreshData } = useData();
-    const [viewMode, setViewMode] = useState<'grid' | 'map'>('grid');
+    const [viewMode, setViewMode] = useState<'grid' | 'map' | 'brain'>('grid');
     const [currentStep, setCurrentStep] = useState(SYNC_STEPS[0]);
     const [showQuickActions, setShowQuickActions] = useState(false);
 
@@ -263,6 +266,14 @@ export const ControlRoom = () => {
                                 >
                                     <Network size={18} />
                                 </button>
+                                <button
+                                    onClick={() => setViewMode('brain')}
+                                    className={`flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3 transition-all sm:flex-none ${viewMode === 'brain' ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-sm' : 'text-gray-400 hover:text-gray-600'}`}
+                                    title="Company Brain"
+                                >
+                                    <Brain size={18} />
+                                    <span className="text-xs font-bold">Brain</span>
+                                </button>
                         </div>
 
                         <div className="relative w-full sm:w-auto">
@@ -301,8 +312,19 @@ export const ControlRoom = () => {
                     </div>
                 </motion.div>
 
+                <div className="mb-6 sm:mb-8"><TodaysBriefing /></div>
+
                 <AnimatePresence mode="wait">
-                    {viewMode === 'map' ? (
+                    {viewMode === 'brain' ? (
+                        <motion.div
+                            key="brain"
+                            initial={{ opacity: 0, scale: 0.98 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            exit={{ opacity: 0, scale: 0.98 }}
+                        >
+                            <CompanyBrain />
+                        </motion.div>
+                    ) : viewMode === 'map' ? (
                         <motion.div
                             key="map"
                             initial={{ opacity: 0, scale: 0.98 }}

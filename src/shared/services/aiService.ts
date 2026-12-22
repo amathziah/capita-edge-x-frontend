@@ -2,6 +2,109 @@ import { api, API_URL, getOrgId } from '@/shared/api/client';
 import { ENDPOINTS } from '@/shared/api/endpoints';
 import { supabase } from '@/shared/lib/supabaseClient';
 
+export type BrainNodeType = 'business' | 'customer' | 'product' | 'signal';
+export interface BrainNode {
+  id: string;
+  type: BrainNodeType;
+  label: string;
+  segment?: 'healthy' | 'at_risk' | 'lapsing';
+  churnRisk?: number;
+  annualValue?: number;
+  revenueAtRisk?: number;
+  orders?: number;
+  invoices?: number;
+  lastOrderDate?: string | null;
+  daysSinceLastOrder?: number | null;
+  avgIntervalDays?: number | null;
+  drivers?: string[];
+  buyers?: number;
+  kinds?: string[];
+  channel?: string;
+  source?: string;
+  ageDays?: number;
+  excerpt?: string;
+}
+export interface BrainEdge {
+  source: string;
+  target: string;
+  type: 'CUSTOMER_OF' | 'BOUGHT' | 'SENT' | 'OPPORTUNITY';
+  weight: number;
+  reason?: string;
+}
+export type PlaybookTone = 'warm' | 'professional' | 'friendly';
+export interface PlaybookChecks {
+  overdue: { enabled: boolean; minDays: number; minAmount: number };
+  quietCustomers: { enabled: boolean; days: number };
+  churnRisk: { enabled: boolean };
+  upsell: { enabled: boolean };
+  recurring: { enabled: boolean };
+  concentration: { enabled: boolean; maxSharePct: number };
+}
+export interface AIPlaybookInput {
+  whatWeDo: string;
+  valueProposition: string;
+  idealCustomers: string;
+  customerTreatment: string;
+  neverDo: string;
+  tone: PlaybookTone;
+  checks: PlaybookChecks;
+}
+export interface AIPlaybook extends AIPlaybookInput {
+  configured: boolean;
+  updatedAt: string | null;
+  checkSummary: string[];
+}
+export interface BriefingAction {
+  id: string;
+  type: 'send_customer_checkin' | 'setup_recurring_invoice' | 'send_reminder';
+  label: string;
+  reason: string;
+  data: Record<string, any>;
+}
+export interface BriefingGoal {
+  id: 'collect' | 'quiet' | 'protect' | 'expand' | 'recurring' | 'concentration';
+  title: string;
+  metric: string;
+  lines: string[];
+  target: string;
+  impact: number;
+  icon?: string;
+  horizon?: string;
+  actions: BriefingAction[];
+}
+export interface DailyBriefing {
+  date: string;
+  generatedAt: string;
+  currency: string;
+  headline: string;
+  headlineSource: 'model' | 'template';
+  kpis: {
+    runRate: number | null;
+    runRateTrendPct: number | null;
+    collectedLast90: number | null;
+    revenueAtRisk: number;
+    customersAtRisk: number;
+    overdue: number;
+    overdueCount: number;
+  };
+  goals: BriefingGoal[];
+  actionCount: number;
+  skippedAsDone: number;
+  sources: { id: string; label?: string; kind?: string }[];
+  playbook?: { configured: boolean; tone: PlaybookTone; checks: string[] };
+}
+export interface CompanyBrain {
+  asOf: string | null;
+  currency: string;
+  nodes: BrainNode[];
+  edges: BrainEdge[];
+  stats: { customers: number; products: number; invoices: number; signals: number; opportunities: number };
+  hidden: { customers: number; products: number };
+  runRate: { annualizedBilled: number; trendPct: number | null } | null;
+  revenueAtRisk: number;
+  sources: { id: string; label?: string; kind?: string }[];
+}
+
 /** A collections-sweep draft as sent back to the server. */
 export interface SweepDraftPayload {
   id: string;
@@ -234,6 +337,17 @@ export const aiService = {
   recordFeedback: (event: FeedbackEvent) =>
     api.post<{ id: string | null; decision: string; editDistance: number | null }>(ENDPOINTS.AI_FEEDBACK, event)
       .catch((err) => { console.warn('[AI feedback] not recorded:', err?.message || err); return null; }),
+
+  // Company brain: the growth knowledge graph, projected for display (read-only, no AI credits).
+  getCompanyBrain: () => api.get<CompanyBrain>(ENDPOINTS.AI_BRAIN),
+
+  // The owner's business playbook: how the AI should understand the business and treat customers.
+  getPlaybook: () => api.get<AIPlaybook>(ENDPOINTS.AI_PLAYBOOK),
+  savePlaybook: (playbook: AIPlaybookInput) => api.put<AIPlaybook>(ENDPOINTS.AI_PLAYBOOK, playbook),
+
+  // Control Room daily plan: goals + approval-gated actions, prepared on open.
+  getDailyBriefing: (refresh = false) =>
+    api.get<DailyBriefing>(refresh ? `${ENDPOINTS.AI_BRIEFING}?refresh=1` : ENDPOINTS.AI_BRIEFING),
 
   // What the agent remembers about this business (user control over memory).
   listMemories: () => api.get<AgentMemory[]>(ENDPOINTS.AI_MEMORIES),

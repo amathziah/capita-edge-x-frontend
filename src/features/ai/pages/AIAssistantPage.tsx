@@ -33,6 +33,8 @@ import type { Components } from 'react-markdown';
 import { AIWorkspaceRenderer } from '@/features/ai/components/AIWorkspaceRenderer';
 import { AIDomainChoiceCard } from '@/features/ai/components/AIDomainChoiceCard';
 import { AIActionApprovalCard } from '@/features/ai/components/AIActionApprovalCard';
+import { recordDraftApproval } from '@/features/ai/components/draftFeedback';
+import { GrowthPlanActions } from '@/features/ai/components/GrowthPlanActions';
 import { AISkillPlanCard } from '@/features/ai/components/AISkillPlanCard';
 const RobotBanner = lazy(() =>
   import('@/features/ai/components/RobotBanner').then((m) => ({ default: m.RobotBanner })),
@@ -588,6 +590,9 @@ function ChatBubble({
                           : undefined
                       }
                     />
+                    {msg.data.skill.id === 'growth_plan' && (msg.data.skill.proposedActions?.length ?? 0) > 0 && (
+                      <GrowthPlanActions actions={msg.data.skill.proposedActions} traceId={msg.data?.traceId} />
+                    )}
                   </div>
                 </div>
               </motion.div>
@@ -657,6 +662,7 @@ function ChatBubble({
                           data: action.args || {},
                         });
                         onUpdateActionStatus(msg.id, 'done', response.result);
+                        void recordDraftApproval(msg.action, action, msg.data?.traceId);
                       }}
                       onReject={(action) => {
                         onUpdateActionStatus(msg.id, 'rejected');

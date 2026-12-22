@@ -2,14 +2,15 @@ import { useState, useEffect } from 'react';
 import {
     Settings as SettingsIcon, Upload, Save, Building, Image as ImageIcon,
     Loader2, CheckCircle2, CreditCard, ChevronRight, Mail, AlertCircle,
-    Receipt, Settings2 as Settings2Icon, Eye, EyeOff
+    Receipt, Settings2 as Settings2Icon, Eye, EyeOff, Sparkles
   } from 'lucide-react';
+import { AIPlaybookTab } from '@/features/settings/components/AIPlaybookTab';
 import { dataService } from '@/shared/services/dataService';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useToast } from '@/app/providers/ToastContext';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-type Tab = 'general' | 'branding' | 'payments' | 'email';
+type Tab = 'general' | 'branding' | 'payments' | 'email' | 'ai';
 
 interface SectionHeaderProps {
   icon: React.ElementType;
@@ -477,7 +478,7 @@ interface TabProps {
 // ─── Main component ───────────────────────────────────────────────────────────
 export function Settings() {
   const { showToast } = useToast();
-  const [activeTab, setActiveTab] = useState<Tab>('general');
+  const [activeTab, setActiveTab] = useState<Tab>(() => (new URLSearchParams(window.location.search).get('tab') === 'ai' ? 'ai' : 'general'));
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [settings, setSettings] = useState<Record<string, any>>({});
@@ -600,6 +601,7 @@ export function Settings() {
     { id: 'branding', label: 'Branding', icon: ImageIcon },
     { id: 'payments', label: 'Invoicing & payments', icon: CreditCard },
     { id: 'email', label: 'Email', icon: Mail },
+    { id: 'ai', label: 'AI playbook', icon: Sparkles },
   ];
 
   if (loading) {
@@ -676,6 +678,7 @@ export function Settings() {
               {activeTab === 'general' && <GeneralTab {...tabProps} />}
               {activeTab === 'branding' && <BrandingTab {...tabProps} logoPreview={logoPreview} onLogoChange={handleLogoChange} />}
               {activeTab === 'payments' && <PaymentsTab {...tabProps} paymentQrPreview={paymentQrPreview} onPaymentQrChange={handlePaymentQrChange} />}
+              {activeTab === 'ai' && <AIPlaybookTab />}
               {activeTab === 'email' && (
                 <EmailTab
                   settings={settings}

@@ -98,6 +98,9 @@ export const ENDPOINTS = {
     AI_ACTION_EXECUTE: '/ai/actions/execute',
     AI_USAGE: '/ai/usage',
     AI_BUDGET: '/ai/budget',
+    AI_BRAIN: '/ai/brain',
+    AI_BRIEFING: '/ai/briefing',
+    AI_PLAYBOOK: '/ai/playbook',
 
     // ─── AI Collections ────────────────────────────────────────────────
     AI_COLLECTIONS_DRAFT: '/ai/collections/generate-draft',
